@@ -1,0 +1,211 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, field) {
+      return !(field in data) || (data[field] is number);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || (data[field] is bool);
+    }
+
+    // Validation Blueprint: MarketObservation (/scrooge_grotto)
+    function isValidMarketObservation(data) {
+      return data.keys().hasAll([
+        'id', 'ownerEmail', 'origin', 'dest', 'depDate', 'cabin',
+        'observedLowestFare', 'currency', 'carrierCode', 'flightNumber',
+        'observedAt', 'createdAt', 'mode'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'ownerEmail', 'routeId', 'origin', 'dest', 'depDate', 'retDate',
+        'cabin', 'pax', 'stopFilter', 'observedLowestFare', 'currency',
+        'carrierCode', 'flightNumber', 'operatingCarrier', 'stops',
+        'durationMinutes', 'departureTimeLocal', 'ignavId',
+        'enginePredictedFare', 'predictionDelta', 'daysToDeparture',
+        'dayOfWeek', 'isHoliday', 'observedAt', 'createdAt', 'mode',
+        'cached', 'topOffers', 'marketStats'
+      ]) &&
+      isValidId(data.id) &&
+      data.ownerEmail is string && data.ownerEmail == 'uhetonas@gmail.com' && data.ownerEmail.size() <= 120 &&
+      isOptionalString(data, 'routeId', 128) &&
+      data.origin is string && data.origin.size() == 3 &&
+      data.dest is string && data.dest.size() == 3 &&
+      data.depDate is string && data.depDate.size() <= 10 &&
+      isOptionalString(data, 'retDate', 10) &&
+      data.cabin in ['economy', 'premium', 'business', 'first'] &&
+      isOptionalNumber(data, 'pax') &&
+      (!( 'stopFilter' in data ) || data.stopFilter in ['nonstop', '1stop', 'any']) &&
+      data.observedLowestFare is number && data.observedLowestFare > 0 && data.observedLowestFare < 100000 &&
+      data.currency in ['USD', 'CAD'] &&
+      data.carrierCode is string && data.carrierCode.size() >= 1 && data.carrierCode.size() <= 6 &&
+      data.flightNumber is string && data.flightNumber.size() >= 1 && data.flightNumber.size() <= 20 &&
+      isOptionalString(data, 'operatingCarrier', 80) &&
+      isOptionalNumber(data, 'stops') &&
+      isOptionalNumber(data, 'durationMinutes') &&
+      isOptionalString(data, 'departureTimeLocal', 40) &&
+      isOptionalString(data, 'ignavId', 128) &&
+      isOptionalNumber(data, 'enginePredictedFare') &&
+      isOptionalNumber(data, 'predictionDelta') &&
+      isOptionalNumber(data, 'daysToDeparture') &&
+      isOptionalNumber(data, 'dayOfWeek') &&
+      isOptionalBool(data, 'isHoliday') &&
+      data.observedAt is string && data.observedAt.size() <= 40 &&
+      data.createdAt is string && data.createdAt.size() <= 40 &&
+      data.mode in ['live', 'fixture'] &&
+      isOptionalBool(data, 'cached') &&
+      (!( 'topOffers' in data ) || (data.topOffers is list && data.topOffers.size() <= 5 && (data.topOffers.size() == 0 || data.topOffers[0] is map))) &&
+      (!( 'marketStats' in data ) || (data.marketStats is map && data.marketStats.keys().hasOnly(['offerCount', 'minFare', 'medianFare', 'maxFare', 'nonstopMinFare', 'carriersObserved'])));
+    }
+
+    // Validation Blueprint: TrackedRoute (/poohtrax)
+    function isValidTrackedRoute(data) {
+      return data.keys().hasAll([
+        'id', 'ownerEmail', 'tag', 'origin', 'dest', 'currency',
+        'horizon', 'trackingDuration', 'currentPrice', 'tripType',
+        'depDate', 'cabin', 'stopFilter', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id', 'ownerEmail', 'tag', 'origin', 'dest', 'returnOrigin', 'returnDest',
+        'currency', 'horizon', 'trackingDuration', 'currentPrice', 'dataPoints',
+        'historyLog', 'tripType', 'depDate', 'retDate', 'pax', 'cabin',
+        'stopFilter', 'preBuffer', 'coreSpan', 'postBuffer', 'airlines',
+        'excludedAirlines', 'children', 'infantsInSeat', 'infantsOnLap',
+        'checkedBags', 'returnTimeOfDay',
+        'latestNote', 'verifiedSpots', 'targetFares', 'cabinAnchors',
+        'latestTopOffers', 'latestMarketStats', 'latestPullAt',
+        'excludeBasicEconomy', 'timeOfDay', 'holidayDays',
+        'isTargetHitCelebrated', 'notes', 'archetypeLabel', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.ownerEmail is string && data.ownerEmail == 'uhetonas@gmail.com' && data.ownerEmail.size() <= 120 &&
+      data.tag is string && data.tag.size() >= 1 && data.tag.size() <= 120 &&
+      data.origin is string && data.origin.size() == 3 &&
+      data.dest is string && data.dest.size() == 3 &&
+      isOptionalString(data, 'returnOrigin', 3) &&
+      isOptionalString(data, 'returnDest', 3) &&
+      data.currency in ['USD', 'CAD'] &&
+      data.horizon is number && data.horizon >= 1 && data.horizon <= 90 &&
+      data.trackingDuration is number && data.trackingDuration >= 1 && data.trackingDuration <= 365 &&
+      data.currentPrice is number && data.currentPrice >= 0 && data.currentPrice < 100000 &&
+      data.tripType in ['round-trip', 'one-way', 'open-jaw'] &&
+      data.depDate is string && data.depDate.size() <= 10 &&
+      isOptionalString(data, 'retDate', 10) &&
+      isOptionalNumber(data, 'pax') &&
+      isOptionalNumber(data, 'children') &&
+      isOptionalNumber(data, 'infantsInSeat') &&
+      isOptionalNumber(data, 'infantsOnLap') &&
+      isOptionalNumber(data, 'checkedBags') &&
+      data.cabin in ['economy', 'premium', 'business', 'first'] &&
+      data.stopFilter in ['nonstop', '1stop', 'any'] &&
+      isOptionalNumber(data, 'preBuffer') &&
+      isOptionalNumber(data, 'coreSpan') &&
+      isOptionalNumber(data, 'postBuffer') &&
+      isOptionalString(data, 'latestNote', 300) &&
+      isOptionalString(data, 'latestPullAt', 40) &&
+      isOptionalBool(data, 'excludeBasicEconomy') &&
+      (!( 'timeOfDay' in data ) || data.timeOfDay in ['anytime', 'morning', 'afternoon', 'evening']) &&
+      (!( 'returnTimeOfDay' in data ) || data.returnTimeOfDay in ['anytime', 'morning', 'afternoon', 'evening']) &&
+      isOptionalString(data, 'notes', 500) &&
+      isOptionalString(data, 'archetypeLabel', 120) &&
+      data.updatedAt is string && data.updatedAt.size() <= 40 &&
+      (!( 'dataPoints' in data ) || (data.dataPoints is list && data.dataPoints.size() <= 90 && (data.dataPoints.size() == 0 || data.dataPoints[0] is number))) &&
+      (!( 'historyLog' in data ) || (data.historyLog is list && data.historyLog.size() <= 20 && (data.historyLog.size() == 0 || data.historyLog[0] is string))) &&
+      (!( 'airlines' in data ) || (data.airlines is list && data.airlines.size() <= 20 && (data.airlines.size() == 0 || data.airlines[0] is string))) &&
+      (!( 'excludedAirlines' in data ) || (data.excludedAirlines is list && data.excludedAirlines.size() <= 20 && (data.excludedAirlines.size() == 0 || data.excludedAirlines[0] is string))) &&
+      (!( 'verifiedSpots' in data ) || (data.verifiedSpots is list && data.verifiedSpots.size() <= 30 && (data.verifiedSpots.size() == 0 || data.verifiedSpots[0] is map))) &&
+      (!( 'latestTopOffers' in data ) || (data.latestTopOffers is list && data.latestTopOffers.size() <= 5 && (data.latestTopOffers.size() == 0 || data.latestTopOffers[0] is map))) &&
+      (!( 'holidayDays' in data ) || (data.holidayDays is list && data.holidayDays.size() <= 90)) &&
+      (!( 'targetFares' in data ) || (data.targetFares is map && data.targetFares.keys().hasOnly(['economy', 'premium', 'business', 'first']))) &&
+      (!( 'cabinAnchors' in data ) || (data.cabinAnchors is map && data.cabinAnchors.keys().hasOnly(['economy', 'premium', 'business', 'first']))) &&
+      (!( 'latestMarketStats' in data ) || (data.latestMarketStats is map && data.latestMarketStats.keys().hasOnly(['offerCount', 'minFare', 'medianFare', 'maxFare', 'nonstopMinFare', 'carriersObserved'])));
+    }
+
+    // Validation Blueprint: TelemetrySettings (/tronminal)
+    function isValidTelemetrySettings(data) {
+      return data.keys().hasAll([
+        'ownerEmail', 'apiFetches', 'isShieldEnabled', 'lockThreshold', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerEmail', 'apiFetches', 'isShieldEnabled', 'lockThreshold', 'updatedAt'
+      ]) &&
+      data.ownerEmail is string && data.ownerEmail == 'uhetonas@gmail.com' && data.ownerEmail.size() <= 120 &&
+      data.apiFetches is number && data.apiFetches >= 0 && data.apiFetches <= 100000 &&
+      data.isShieldEnabled is bool &&
+      data.lockThreshold is number && data.lockThreshold >= 1 && data.lockThreshold <= 100000 &&
+      data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    // Collection 1: scrooge_grotto (Immutable ground-truth observation ledger)
+    match /scrooge_grotto/{observationId} {
+      allow get: if isValidId(observationId) && (resource == null || existing().ownerEmail == 'uhetonas@gmail.com');
+      allow list: if resource.data.ownerEmail == 'uhetonas@gmail.com';
+      allow create: if isValidId(observationId) && isValidMarketObservation(incoming()) && incoming().id == observationId;
+      allow update, delete: if false;
+    }
+
+    // Collection 2: poohtrax (Zero-login always-active POOHTRAX monitored trips)
+    match /poohtrax/{routeId} {
+      allow get: if isValidId(routeId) && (resource == null || existing().ownerEmail == 'uhetonas@gmail.com');
+      allow list: if resource.data.ownerEmail == 'uhetonas@gmail.com';
+      allow create: if isValidId(routeId) && isValidTrackedRoute(incoming()) && incoming().id == routeId;
+      allow update: if isValidId(routeId) &&
+        isValidTrackedRoute(incoming()) &&
+        existing().ownerEmail == 'uhetonas@gmail.com' &&
+        incoming().ownerEmail == existing().ownerEmail &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'tag', 'origin', 'dest', 'returnOrigin', 'returnDest', 'currency',
+          'horizon', 'trackingDuration', 'currentPrice', 'dataPoints',
+          'historyLog', 'tripType', 'depDate', 'retDate', 'pax', 'cabin',
+          'stopFilter', 'preBuffer', 'coreSpan', 'postBuffer', 'airlines',
+          'excludedAirlines', 'children', 'infantsInSeat', 'infantsOnLap',
+          'checkedBags', 'returnTimeOfDay',
+          'latestNote', 'verifiedSpots', 'targetFares', 'cabinAnchors',
+          'latestTopOffers', 'latestMarketStats', 'latestPullAt',
+          'excludeBasicEconomy', 'timeOfDay', 'holidayDays',
+          'isTargetHitCelebrated', 'notes', 'archetypeLabel', 'updatedAt'
+        ]);
+      allow delete: if isValidId(routeId) && existing().ownerEmail == 'uhetonas@gmail.com';
+    }
+
+    // Collection 3: tronminal (Zero-login always-active Flynn's Terminal token counter & Fetch Shield settings)
+    match /tronminal/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'telemetry' && (resource == null || existing().ownerEmail == 'uhetonas@gmail.com');
+      allow list: if false;
+      allow create: if isValidId(settingId) && settingId == 'telemetry' && isValidTelemetrySettings(incoming());
+      allow update: if isValidId(settingId) &&
+        settingId == 'telemetry' &&
+        isValidTelemetrySettings(incoming()) &&
+        existing().ownerEmail == 'uhetonas@gmail.com' &&
+        incoming().ownerEmail == existing().ownerEmail &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'apiFetches', 'isShieldEnabled', 'lockThreshold', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}

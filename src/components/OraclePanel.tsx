@@ -1,34 +1,76 @@
 import React from 'react';
 import { Route, CabinClass } from '../types';
 import { generateCabinSpecificTrajectory } from '../engine/aeroflux';
+import { MarketObservation } from '../services/marketVault';
+import { computeBrunophesyGrounding } from '../engine/vaultAnalytics';
 
 interface OraclePanelProps {
   route: Route;
   activeCabin?: CabinClass;
+  vaultObservations?: MarketObservation[];
+  onOpenInputsModal?: () => void;
 }
 
-export const OraclePanel: React.FC<OraclePanelProps> = ({ route, activeCabin = 'economy' }) => {
+export const OraclePanel: React.FC<OraclePanelProps> = ({
+  route,
+  activeCabin = 'economy',
+  vaultObservations = [],
+  onOpenInputsModal,
+}) => {
   const effectiveDataPoints = generateCabinSpecificTrajectory(route, activeCabin);
   const effectiveCurrentPrice = effectiveDataPoints[0] || route.currentPrice;
 
   const maxVal = Math.max(...effectiveDataPoints);
   const minVal = Math.min(...effectiveDataPoints);
-  const cHigh = Math.ceil(maxVal * 1.10);
-  const cLow = Math.floor(minVal * 0.90);
-  const cMid = Math.round((cHigh + cLow) / 2);
+  const modelHigh = Math.ceil(maxVal * 1.10);
+  const modelLow = Math.floor(minVal * 0.90);
+  const modelMid = Math.round((modelHigh + modelLow) / 2);
+
+  // Part 3: Live-Only Progressive Brunophesy Grounding (strictly mode === 'live', activates at 3+ pulls)
+  const grounding = computeBrunophesyGrounding(route, activeCabin, vaultObservations, {
+    cLow: modelLow,
+    cMid: modelMid,
+    cHigh: modelHigh,
+  });
+
+  const cHigh = grounding.isGrounded ? grounding.blendedHigh : modelHigh;
+  const cLow = grounding.isGrounded ? grounding.blendedLow : modelLow;
+  const cMid = grounding.isGrounded ? grounding.blendedMid : modelMid;
   const cRange = Math.max(1, cHigh - cLow);
 
-  // Standard deviation calculation
+  // Standard deviation and volatility ratio
   const n = effectiveDataPoints.length;
   const mean = effectiveDataPoints.reduce((acc, v) => acc + v, 0) / (n || 1);
   const variance = effectiveDataPoints.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / (n || 1);
   const stdDev = Math.sqrt(variance);
+  const volatilityRatio = stdDev / Math.max(1, mean);
 
-  // Pillar 1: Standard-deviation confidence score
-  const devRatio = Math.abs(effectiveCurrentPrice - mean) / Math.max(1, stdDev);
-  const windowBonus = route.horizon >= 30 ? 6 : 3;
-  const rawConfidence = Math.round(52 + (devRatio * 18) + windowBonus);
-  const confidenceScore = Math.min(96, Math.max(68, rawConfidence));
+  // 3-day synthetic slope OR real empirical vault drift when grounded
+  const p0 = effectiveDataPoints[0] ?? effectiveCurrentPrice;
+  const p3 = effectiveDataPoints[Math.min(3, n - 1)] ?? p0;
+  const slope3d = p0 - p3;
+  let trendLabel = '⚖️ Stable Plateau';
+  if (grounding.isGrounded && grounding.empiricalTrendLabel) {
+    trendLabel = grounding.empiricalTrendLabel;
+  } else if (slope3d < -6) {
+    trendLabel = `📉 Downward Drift (-$${Math.abs(slope3d)}/3d)`;
+  } else if (slope3d > 6) {
+    trendLabel = `📈 Climbing Trend (+$${slope3d}/3d)`;
+  }
+
+  // Dynamic Full-Spectrum Conviction (28% - 95%), boosted +8% on live thin-bucket flash deals
+  let dynamicScore = Math.round(84 - (volatilityRatio * 115));
+  if (effectiveCurrentPrice <= cLow * 1.05) dynamicScore += 8;
+  if (grounding.isGrounded && grounding.empiricalSlope !== null && grounding.empiricalSlope <= -10) {
+    dynamicScore += 6;
+  } else if (!grounding.isGrounded && slope3d < -8) {
+    dynamicScore += 6;
+  }
+  if (volatilityRatio > 0.20) dynamicScore -= 16;
+  if (grounding.isGrounded && grounding.convictionBoost > 0) {
+    dynamicScore += grounding.convictionBoost;
+  }
+  const confidenceScore = Math.min(95, Math.max(28, dynamicScore));
 
   // Drop vs Mid
   const drop = Math.round(((cMid - effectiveCurrentPrice) / cMid) * 100);
@@ -42,40 +84,44 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({ route, activeCabin = '
   // Target fare on spectrum gauge
   const targetFare = route.targetFares?.[activeCabin];
   let percentTarget: number | null = null;
+  let isTargetHit = false;
+  let targetDelta = 0;
+
   if (targetFare !== undefined) {
     let tPct = ((targetFare - cLow) / cRange) * 100;
     if (tPct < 3) tPct = 3;
     if (tPct > 97) tPct = 97;
     percentTarget = tPct;
+    targetDelta = effectiveCurrentPrice - targetFare;
+    isTargetHit = targetDelta <= 0;
   }
 
-  // Pillar 2: Action-By Walk-Up Deadline countdown (depDate - 14 days)
+  // Pillar 2: Multi-Tiered Airline 21/14/7-Day Advance Purchase (AP) Curve
   let actionByDateLabel = 'Within 14 Days';
   let actionByCountdown = '14d buffer';
   let isActionUrgent = false;
 
   if (route.depDate) {
     const dep = new Date(route.depDate);
-    const actionBy = new Date(dep);
-    actionBy.setDate(actionBy.getDate() - 14);
-
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const diffDays = Math.ceil((actionBy.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    const daysToDep = Math.ceil((dep.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 
-    actionByDateLabel = actionBy.toLocaleDateString('en-US', {
+    actionByDateLabel = dep.toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
     });
 
-    if (diffDays <= 0) {
-      actionByCountdown = 'CRITICAL: Walk-up surge active';
+    if (daysToDep <= 7) {
+      actionByCountdown = '🔴 Critical: Last-Minute Distress (<7d)';
       isActionUrgent = true;
-    } else if (diffDays <= 5) {
-      actionByCountdown = `⚠️ ${diffDays}d left before walk-up surge`;
+    } else if (daysToDep <= 14) {
+      actionByCountdown = `🟠 14-Day Walk-Up Tier (${daysToDep}d left)`;
       isActionUrgent = true;
+    } else if (daysToDep <= 21) {
+      actionByCountdown = `🟡 21-Day Advance Tier (${daysToDep}d left)`;
     } else {
-      actionByCountdown = `${diffDays}d left before walk-up surge`;
+      actionByCountdown = `🟢 Prime Booking Window (${daysToDep}d to dep)`;
     }
   }
 
@@ -94,21 +140,18 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({ route, activeCabin = '
 
   // Pillar 4: Target delta
   let targetDeltaLabel = 'Target: Not Set';
-  let isTargetHit = false;
   if (targetFare !== undefined) {
-    const delta = effectiveCurrentPrice - targetFare;
-    if (delta <= 0) {
-      targetDeltaLabel = `🎯 TARGET REACHED (-$${Math.abs(delta)} ${route.currency})`;
-      isTargetHit = true;
+    if (isTargetHit) {
+      targetDeltaLabel = `🎯 TARGET REACHED (-$${Math.abs(targetDelta)} ${route.currency})`;
     } else {
-      targetDeltaLabel = `+$${delta} ${route.currency} above target`;
+      targetDeltaLabel = `+$${targetDelta} ${route.currency} above target`;
     }
   }
 
   // Speedometer Needle Math: Theta = (Confidence * 1.8) - 90 deg (from -90 to +90 deg)
   const needleAngle = (confidenceScore * 1.8) - 90;
 
-  // Confidence Range Coloring (Inverted per spec: 0-50% Red, 51-75% Yellow, 76-100% Green)
+  // Confidence Range Coloring (0-50% Red, 51-75% Yellow, 76-100% Green)
   let rangeColor = 'var(--danger)';
   let pillTextColor = '#ffffff';
   if (confidenceScore >= 76) {
@@ -116,14 +159,13 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({ route, activeCabin = '
     pillTextColor = '#ffffff';
   } else if (confidenceScore >= 51) {
     rangeColor = 'var(--warning)';
-    pillTextColor = '#18181b'; // Proposal 3: Dark text on amber for WCAG AA contrast
+    pillTextColor = '#18181b';
   } else {
     rangeColor = 'var(--danger)';
     pillTextColor = '#ffffff';
   }
 
   // Geometry for animated percentage label on the outer perimeter:
-  // Center is at (105, 95). Outer perimeter radius for badge = 88.
   const cx = 105;
   const cy = 95;
   const outerR = 88;
@@ -131,10 +173,93 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({ route, activeCabin = '
   const labelX = cx + outerR * Math.sin(rad);
   const labelY = cy - outerR * Math.cos(rad);
 
+  // 3-Stage Traffic Light Recommendation Assessment with Target-Aware Priority:
+  const dollarDiff = Math.abs(Math.round(effectiveCurrentPrice - cMid));
+  const surgeAmount = Math.round(((effectiveCurrentPrice - cMid) / cMid) * 100);
+  let trafficLightState: 'buy' | 'wait' | 'surge' = 'wait';
+  let trafficIcon = '🟡';
+  let trafficStatus = 'WAIT & TRACK';
+  let trafficAssessment = 'Fair Price Corridor';
+
+  if (isTargetHit && targetFare !== undefined) {
+    trafficLightState = 'buy';
+    trafficIcon = '🟢';
+    const underBudget = Math.abs(targetDelta);
+    trafficStatus = 'TARGET UNLOCKED';
+    trafficAssessment = underBudget > 0
+      ? `$${underBudget} Under Budget`
+      : 'Exact Budget Met';
+  } else if (isBuy && drop >= 3) {
+    trafficLightState = 'buy';
+    trafficIcon = '🟢';
+    trafficStatus = 'BUY NOW';
+    trafficAssessment = `$${dollarDiff} Below Typical`;
+  } else if (surgeAmount > 10 || isActionUrgent) {
+    trafficLightState = 'surge';
+    trafficIcon = '🔴';
+    trafficStatus = 'SURGE WARNING';
+    trafficAssessment = `$${dollarDiff} Above Average`;
+  } else {
+    trafficLightState = 'wait';
+    trafficIcon = '🟡';
+    trafficStatus = 'WAIT & TRACK';
+    trafficAssessment = 'Fair Price Corridor';
+  }
+
   return (
     <div className="panel" id="panel-oracle" style={{ display: 'flex' }}>
-      <div className="panel-title" style={{ textAlign: 'center' }}>
-        🔮 BRUNOPHESY
+      {/* Oracle Header with Centered Title & Top-Right Ruler Button */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          position: 'relative',
+          width: '100%',
+          marginBottom: '2px',
+        }}
+      >
+        <div
+          className="panel-title"
+          style={{
+            margin: 0,
+            textAlign: 'center',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '8px',
+          }}
+        >
+          <span>🔮</span>
+          <span>BRUNOPHESY</span>
+          <span>🔮</span>
+        </div>
+        {onOpenInputsModal && (
+          <button
+            type="button"
+            className="secondary-btn btn-icon"
+            id="ui-btn-brunophesy-inputs"
+            onClick={onOpenInputsModal}
+            title="Inspect Brunophesy Input Matrix & Mathematical Vectors"
+            style={{
+              position: 'absolute',
+              right: 0,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              height: '24px',
+              width: '24px',
+              padding: 0,
+              fontSize: '13px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 'var(--radius)',
+              borderColor: 'var(--border)',
+            }}
+          >
+            <span>📐</span>
+          </button>
+        )}
       </div>
 
       {/* Speedometer Confidence Dial SVG with Animated Orbiting Percentage */}
@@ -237,14 +362,14 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({ route, activeCabin = '
                 fill={pillTextColor}
                 fontSize="11"
                 fontWeight="900"
-                fontFamily="var(--font-heading)"
+                fontFamily="var(--font-main)"
               >
                 {confidenceScore}%
               </text>
             </g>
           </svg>
 
-          {/* Centered Sub-Label in Hub Base */}
+          {/* Centered Sub-Label in Hub Base: Flynn's Smolder */}
           <div
             style={{
               position: 'absolute',
@@ -264,98 +389,120 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({ route, activeCabin = '
                 letterSpacing: '0.5px',
               }}
             >
-              CONFIDENCE INDEX
+              FLYNN'S SMOLDER
             </div>
           </div>
         </div>
       </div>
 
-      {/* Recommendation Badge */}
+      {/* Recommendation Badge (3-State Traffic Light Assessment with Signal Lens Housing) */}
       <div
         id="badge-oracle-recommendation-status"
-        className={`status-badge ${isBuy ? 'status-buy' : 'status-hold'}`}
-      >
-        {isBuy
-          ? `📉 BUY NOW: -${drop}% vs ${route.horizon}d BASELINE (${confidenceScore}% Conviction)`
-          : `🟡 HOLD: PRICES ELEVATED (${confidenceScore}% Conviction)`}
-      </div>
-
-      {/* Historical Price Spectrum Gauge with Target Marker */}
-      <div
+        className={`status-badge status-${trafficLightState}`}
         style={{
-          marginTop: '6px',
-          fontSize: '11px',
-          color: 'var(--text-muted)',
-          fontWeight: 'bold',
-          textAlign: 'center',
-          letterSpacing: '0.3px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '8px',
+          margin: '4px 0 2px 0',
+          height: 'auto',
+          minHeight: '40px',
+          maxHeight: 'none',
+          padding: '4px 10px',
         }}
       >
-        HISTORICAL PRICE GAUGE ({route.horizon}-DAY SET)
-      </div>
-      <div
-        className="gauge-container"
-        id="container-price-spectrum-gauge"
-        style={{ position: 'relative' }}
-      >
-        <div className="gauge-segment gauge-low" id="ui-gauge-low-bounds">
-          ${cLow}
-        </div>
-        <div className="gauge-segment gauge-typ">TYPICAL</div>
-        <div className="gauge-segment gauge-hi" id="ui-gauge-hi-bounds">
-          ${cHigh}
-        </div>
-
-        {/* Current Price Marker */}
+        <span
+          className="signal-lens"
+          style={{
+            background: 'rgba(0, 0, 0, 0.35)',
+            width: '24px',
+            height: '24px',
+            borderRadius: '50%',
+            boxShadow: 'inset 0 1px 3px rgba(0,0,0,0.5)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: '13px',
+            lineHeight: 1,
+            flexShrink: 0,
+          }}
+        >
+          {trafficIcon}
+        </span>
         <div
-          className="gauge-marker"
-          id="ui-gauge-needle"
-          style={{ left: `${percent}%` }}
-          title={`Current Price: $${effectiveCurrentPrice}`}
-        />
-
-        {/* Target Fare Pin Marker (Exact line design matching needle + centered 🎯 emoji) */}
-        {percentTarget !== null && (
-          <div
-            className="gauge-target-marker"
-            id="ui-gauge-target-pin"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            lineHeight: 1.25,
+          }}
+        >
+          <span
             style={{
-              position: 'absolute',
-              left: `${percentTarget}%`,
-              top: '-5px',
-              width: '3px',
-              height: '48px',
-              background: 'var(--warning)',
-              boxShadow: '0 0 8px var(--warning)',
-              transform: 'translateX(-50%)',
-              zIndex: 4,
-              cursor: 'pointer',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              pointerEvents: 'auto',
-              transition: 'left 0.3s ease',
+              fontWeight: 800,
+              fontSize: '12px',
+              letterSpacing: '0.4px',
+              textTransform: 'uppercase',
             }}
-            title={`Target Budget: $${targetFare} (${activeCabin})`}
           >
+            {trafficStatus}
+          </span>
+          <span
+            style={{
+              fontSize: '10.5px',
+              fontWeight: 600,
+              opacity: 0.95,
+            }}
+          >
+            {trafficAssessment}
+          </span>
+        </div>
+      </div>
+
+      {/* Live Vault Grounding / Thin-Bucket Flash Deal Indicator */}
+      {(grounding.isGrounded || grounding.isThinBucket) && (
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'center',
+            flexWrap: 'wrap',
+            gap: '6px',
+            margin: '4px 0 2px 0',
+            fontSize: '10px',
+          }}
+        >
+          {grounding.isGrounded && (
             <span
+              title={`Blended ${Math.round(grounding.blendWeight * 100)}% Scrooge Grotto empirical truth (${grounding.liveSampleCount} live pulls)`}
               style={{
-                position: 'absolute',
-                top: '-20px',
-                left: '50%',
-                transform: 'translateX(-50%)',
-                fontSize: '14px',
-                lineHeight: 1,
-                filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.6))',
-                userSelect: 'none',
-                pointerEvents: 'none',
+                background: 'var(--bg-input)',
+                border: '1px solid var(--accent)',
+                color: 'var(--accent)',
+                padding: '2px 7px',
+                borderRadius: '10px',
+                fontWeight: 700,
               }}
             >
-              🎯
+              🪙 Vault Grounded ({grounding.liveSampleCount} live • {Math.round(grounding.blendWeight * 100)}%)
             </span>
-          </div>
-        )}
-      </div>
+          )}
+          {grounding.isThinBucket && grounding.flashDealGapDollars !== null && (
+            <span
+              title={`#1 fare undercuts #2 by $${grounding.flashDealGapDollars} (${grounding.flashDealGapPct}%) — last-seat flash deal risk!`}
+              style={{
+                background: 'rgba(245, 158, 11, 0.16)',
+                border: '1px solid var(--warning)',
+                color: 'var(--warning)',
+                padding: '2px 7px',
+                borderRadius: '10px',
+                fontWeight: 800,
+              }}
+            >
+              🔥 Thin Fare Bucket (+${Math.round(grounding.flashDealGapDollars)} jump)
+            </span>
+          )}
+        </div>
+      )}
 
       {/* 4 Pillars Analytics Grid */}
       <div
@@ -368,20 +515,24 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({ route, activeCabin = '
           fontSize: '11px',
         }}
       >
-        {/* Pillar 1: Conviction & Volatility */}
+        {/* Pillar 1: Conviction & Volatility (Sunglasses Emoji) */}
         <div
           style={{
             background: 'var(--bg-input)',
             padding: '7px 9px',
             borderRadius: 'var(--radius)',
             border: '1px solid var(--border)',
+            textAlign: 'center',
           }}
         >
           <div style={{ color: 'var(--text-muted)', fontSize: '10px', textTransform: 'uppercase' }}>
-            🎯 Conviction Tier
+            😎 CONFIDENCE
           </div>
           <div style={{ fontWeight: 'bold', color: 'var(--text-main)', marginTop: '2px' }}>
-            {confidenceScore >= 85 ? 'High Precision' : 'Moderate Volatility'} (σ ±${Math.round(stdDev)})
+            {confidenceScore >= 76 ? 'High Precision' : confidenceScore >= 51 ? 'Moderate Corridor' : 'High Volatility'} (σ ±${Math.round(stdDev)})
+          </div>
+          <div style={{ fontSize: '9px', color: 'var(--text-muted)', marginTop: '1px' }}>
+            {trendLabel}
           </div>
         </div>
 
@@ -392,10 +543,11 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({ route, activeCabin = '
             padding: '7px 9px',
             borderRadius: 'var(--radius)',
             border: `1px solid ${isActionUrgent ? 'var(--warning)' : 'var(--border)'}`,
+            textAlign: 'center',
           }}
         >
           <div style={{ color: 'var(--text-muted)', fontSize: '10px', textTransform: 'uppercase' }}>
-            ⏳ Action-By Date
+            ⏳ BUY BY
           </div>
           <div
             style={{
@@ -418,6 +570,7 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({ route, activeCabin = '
             padding: '7px 9px',
             borderRadius: 'var(--radius)',
             border: '1px solid var(--border)',
+            textAlign: 'center',
           }}
         >
           <div style={{ color: 'var(--text-muted)', fontSize: '10px', textTransform: 'uppercase' }}>
@@ -428,17 +581,18 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({ route, activeCabin = '
           </div>
         </div>
 
-        {/* Pillar 4: Target Delta */}
+        {/* Pillar 4: Target Delta (Money Bag Emoji) */}
         <div
           style={{
             background: 'var(--bg-input)',
             padding: '7px 9px',
             borderRadius: 'var(--radius)',
             border: `1px solid ${isTargetHit ? 'var(--success)' : 'var(--border)'}`,
+            textAlign: 'center',
           }}
         >
           <div style={{ color: 'var(--text-muted)', fontSize: '10px', textTransform: 'uppercase' }}>
-            🎯 Budget Delta
+            💰 Budget Delta
           </div>
           <div
             style={{
@@ -449,17 +603,6 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({ route, activeCabin = '
           >
             {targetDeltaLabel}
           </div>
-        </div>
-      </div>
-
-      {/* Outbound & Return Anchors */}
-      <div className="oracle-anchors-container" style={{ marginTop: '8px', fontSize: '11px' }}>
-        <div>
-          Outbound Anchor:{' '}
-          <strong style={{ color: 'var(--text-main)' }}>${outboundAnchor}</strong> (
-          <span className="ui-currency-label">{route.currency}</span>) • Return Anchor:{' '}
-          <strong style={{ color: 'var(--text-main)' }}>${returnAnchor}</strong> (
-          <span className="ui-currency-label">{route.currency}</span>)
         </div>
       </div>
     </div>

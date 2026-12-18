@@ -4,10 +4,10 @@
 
 /* --- 1. THEME TOKENS (8 Disney Themes: 4 Dark, 4 Light) --- */
 :root, [data-theme="fantasmic-sorcerer"] {
-  --bg-base: #08091a; --bg-surface: #12132d; --bg-surface-hover: #1c1d42; --bg-input: #171836; --bg-placeholder: #252654; --bg-backdrop: rgba(8,9,26,0.85); --text-main: #f0f4ff; --text-muted: #94a3b8; --text-inverse: #08091a; --text-disabled: #475569; --border: #2e3267; --border-hover: #3b82f6; --border-focus: #fbbf24; --accent: #3b82f6; --accent-hover: #2563eb; --success: #10b981; --warning: #fbbf24; --danger: #f43f5e; --bg-badge: #1e293b; --text-badge: #60a5fa; --shadow: 0 4px 20px rgba(59,130,246,0.25); --font-main: 'Inter', -apple-system, sans-serif; --font-heading: 'Cinzel', serif; --radius: 8px; --scrollbar-thumb: #3b82f6; --scrollbar-track: #08091a; --accent-completion: #fbbf24;
+  --bg-base: #08091a; --bg-surface: #12132d; --bg-surface-hover: #1c1d42; --bg-input: #171836; --bg-placeholder: #252654; --bg-backdrop: rgba(8,9,26,0.85); --text-main: #f0f4ff; --text-muted: #94a3b8; --text-inverse: #08091a; --text-disabled: #475569; --border: #2e3267; --border-hover: #3b82f6; --border-focus: #fbbf24; --accent: #3b82f6; --accent-hover: #2563eb; --success: #10b981; --warning: #fbbf24; --danger: #f43f5e; --bg-badge: #1e293b; --text-badge: #60a5fa; --shadow: 0 4px 20px rgba(59,130,246,0.25); --font-main: 'Inter', -apple-system, sans-serif; --font-heading: 'Inter', -apple-system, sans-serif; --radius: 8px; --scrollbar-thumb: #3b82f6; --scrollbar-track: #08091a; --accent-completion: #fbbf24;
 }
 [data-theme="tomorrowland-tron"] {
-  --bg-base: #030712; --bg-surface: #0b1329; --bg-surface-hover: #132042; --bg-input: #080e21; --bg-placeholder: #162447; --bg-backdrop: rgba(3,7,18,0.85); --text-main: #e0f2fe; --text-muted: #38bdf8; --text-inverse: #030712; --text-disabled: #1e3a5f; --border: #0284c7; --border-hover: #22d3ee; --border-focus: #38bdf8; --accent: #06b6d4; --accent-hover: #22d3ee; --success: #10b981; --warning: #f59e0b; --danger: #ff0055; --bg-badge: #083344; --text-badge: #22d3ee; --shadow: 0 0 20px rgba(6,182,212,0.3); --font-main: 'Rajdhani', sans-serif; --font-heading: 'Orbitron', sans-serif; --radius: 4px; --scrollbar-thumb: #06b6d4; --scrollbar-track: #030712; --accent-completion: #22d3ee;
+  --bg-base: #030712; --bg-surface: #0b1329; --bg-surface-hover: #132042; --bg-input: #080e21; --bg-placeholder: #162447; --bg-backdrop: rgba(3,7,18,0.85); --text-main: #e0f2fe; --text-muted: #38bdf8; --text-inverse: #030712; --text-disabled: #1e3a5f; --border: #0284c7; --border-hover: #22d3ee; --border-focus: #38bdf8; --accent: #06b6d4; --accent-hover: #22d3ee; --success: #10b981; --warning: #f59e0b; --danger: #ff0055; --bg-badge: #083344; --text-badge: #22d3ee; --shadow: 0 0 20px rgba(6,182,212,0.3); --font-main: 'Rajdhani', sans-serif; --font-heading: 'Rajdhani', sans-serif; --radius: 4px; --scrollbar-thumb: #06b6d4; --scrollbar-track: #030712; --accent-completion: #22d3ee;
 }
 [data-theme="haunted-mansion"] {
   --bg-base: #0a0910; --bg-surface: #171424; --bg-surface-hover: #231e36; --bg-input: #120f1d; --bg-placeholder: #2a2440; --bg-backdrop: rgba(10,9,16,0.85); --text-main: #f3e8ff; --text-muted: #a855f7; --text-inverse: #0a0910; --text-disabled: #4c3868; --border: #6b21a8; --border-hover: #2dd4bf; --border-focus: #c084fc; --accent: #a855f7; --accent-hover: #c084fc; --success: #2dd4bf; --warning: #fbbf24; --danger: #e11d48; --bg-badge: #3b0764; --text-badge: #2dd4bf; --shadow: 0 4px 20px rgba(168,85,247,0.3); --font-main: 'Cinzel', serif; --font-heading: 'Cinzel', serif; --radius: 6px; --scrollbar-thumb: #6b21a8; --scrollbar-track: #0a0910; --accent-completion: #2dd4bf;
@@ -19,7 +19,7 @@
   --bg-base: #fefcf6; --bg-surface: #ffffff; --bg-surface-hover: #fbf6ec; --bg-input: #fdfaf2; --bg-placeholder: #f3ebd8; --bg-backdrop: rgba(254,252,246,0.85); --text-main: #382816; --text-muted: #856f54; --text-inverse: #ffffff; --text-disabled: #b8a690; --border: #e8d9c5; --border-hover: #d97706; --border-focus: #b45309; --accent: #d97706; --accent-hover: #b45309; --success: #15803d; --warning: #d97706; --danger: #e11d48; --bg-badge: #fef3c7; --text-badge: #92400e; --shadow: 0 4px 16px rgba(56,40,22,0.08); --font-main: 'Quicksand', sans-serif; --font-heading: 'Quicksand', sans-serif; --radius: 12px; --scrollbar-thumb: #d97706; --scrollbar-track: #fefcf6; --accent-completion: #15803d;
 }
 [data-theme="cinderella-castle"] {
-  --bg-base: #f8faff; --bg-surface: #ffffff; --bg-surface-hover: #eff4fe; --bg-input: #ffffff; --bg-placeholder: #e2e8f0; --bg-backdrop: rgba(248,250,255,0.85); --text-main: #1e293b; --text-muted: #64748b; --text-inverse: #ffffff; --text-disabled: #94a3b8; --border: #cbd5e1; --border-hover: #2563eb; --border-focus: #eab308; --accent: #2563eb; --accent-hover: #1d4ed8; --success: #10b981; --warning: #eab308; --danger: #ef4444; --bg-badge: #dbeafe; --text-badge: #1e40af; --shadow: 0 4px 18px rgba(37,99,235,0.12); --font-main: 'Plus Jakarta Sans', sans-serif; --font-heading: 'Cinzel', serif; --radius: 10px; --scrollbar-thumb: #2563eb; --scrollbar-track: #f8faff; --accent-completion: #eab308;
+  --bg-base: #f8faff; --bg-surface: #ffffff; --bg-surface-hover: #eff4fe; --bg-input: #ffffff; --bg-placeholder: #e2e8f0; --bg-backdrop: rgba(248,250,255,0.85); --text-main: #1e293b; --text-muted: #64748b; --text-inverse: #ffffff; --text-disabled: #94a3b8; --border: #cbd5e1; --border-hover: #2563eb; --border-focus: #eab308; --accent: #2563eb; --accent-hover: #1d4ed8; --success: #10b981; --warning: #eab308; --danger: #ef4444; --bg-badge: #dbeafe; --text-badge: #1e40af; --shadow: 0 4px 18px rgba(37,99,235,0.12); --font-main: 'Plus Jakarta Sans', sans-serif; --font-heading: 'Plus Jakarta Sans', sans-serif; --radius: 10px; --scrollbar-thumb: #2563eb; --scrollbar-track: #f8faff; --accent-completion: #eab308;
 }
 [data-theme="neverland-skies"] {
   --bg-base: #f0fdfa; --bg-surface: #ffffff; --bg-surface-hover: #e6fffa; --bg-input: #f7fefe; --bg-placeholder: #ccfbf1; --bg-backdrop: rgba(240,253,250,0.85); --text-main: #134e4a; --text-muted: #0d9488; --text-inverse: #ffffff; --text-disabled: #5eead4; --border: #99f6e4; --border-hover: #059669; --border-focus: #f59e0b; --accent: #059669; --accent-hover: #047857; --success: #059669; --warning: #f59e0b; --danger: #ef4444; --bg-badge: #ccfbf1; --text-badge: #0f766e; --shadow: 0 4px 16px rgba(13,148,136,0.1); --font-main: 'Nunito', sans-serif; --font-heading: 'Nunito', sans-serif; --radius: 12px; --scrollbar-thumb: #0d9488; --scrollbar-track: #f0fdfa; --accent-completion: #f59e0b;
@@ -27,10 +27,16 @@
 [data-theme="epcot-spaceship-earth"] {
   --bg-base: #f1f5f9; --bg-surface: #ffffff; --bg-surface-hover: #e2e8f0; --bg-input: #ffffff; --bg-placeholder: #cbd5e1; --bg-backdrop: rgba(241,245,249,0.85); --text-main: #0f172a; --text-muted: #475569; --text-inverse: #ffffff; --text-disabled: #94a3b8; --border: #cbd5e1; --border-hover: #3b82f6; --border-focus: #8b5cf6; --accent: #3b82f6; --accent-hover: #1d4ed8; --success: #10b981; --warning: #f59e0b; --danger: #ef4444; --bg-badge: #ede9fe; --text-badge: #6d28d9; --shadow: 0 4px 18px rgba(59,130,246,0.1); --font-main: 'Plus Jakarta Sans', sans-serif; --font-heading: 'Plus Jakarta Sans', sans-serif; --radius: 8px; --scrollbar-thumb: #94a3b8; --scrollbar-track: #f1f5f9; --accent-completion: #8b5cf6;
 }
+[data-theme="maleficent-domain"] {
+  --bg-base: #09070f; --bg-surface: #130e24; --bg-surface-hover: #1f1738; --bg-input: #0f0a1c; --bg-placeholder: #251b45; --bg-backdrop: rgba(9,7,15,0.85); --text-main: #f3e8ff; --text-muted: #c084fc; --text-inverse: #09070f; --text-disabled: #581c87; --border: #7e22ce; --border-hover: #84cc16; --border-focus: #a855f7; --accent: #84cc16; --accent-hover: #65a30d; --success: #22c55e; --warning: #eab308; --danger: #f43f5e; --bg-badge: #3b0764; --text-badge: #84cc16; --shadow: 0 4px 22px rgba(132,204,22,0.25); --font-main: 'Cinzel', serif; --font-heading: 'Cinzel', serif; --radius: 6px; --scrollbar-thumb: #84cc16; --scrollbar-track: #09070f; --accent-completion: #a855f7;
+}
+[data-theme="pixie-hollow-spring"] {
+  --bg-base: #f2fbf4; --bg-surface: #ffffff; --bg-surface-hover: #eaf8ed; --bg-input: #f6fdf7; --bg-placeholder: #dcfce7; --bg-backdrop: rgba(242,251,244,0.85); --text-main: #14532d; --text-muted: #15803d; --text-inverse: #ffffff; --text-disabled: #86efac; --border: #bbf7d0; --border-hover: #16a34a; --border-focus: #eab308; --accent: #16a34a; --accent-hover: #15803d; --success: #16a34a; --warning: #eab308; --danger: #ef4444; --bg-badge: #dcfce7; --text-badge: #14532d; --shadow: 0 4px 18px rgba(22,163,74,0.12); --font-main: 'Nunito', sans-serif; --font-heading: 'Nunito', sans-serif; --radius: 12px; --scrollbar-thumb: #16a34a; --scrollbar-track: #f2fbf4; --accent-completion: #eab308;
+}
 
 /* --- 2. GLOBAL RESETS & NORMALIZATION --- */
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { max-width: 100vw; overflow-x: hidden; }
+html, body { max-width: 100vw; }
 body { 
   background: var(--bg-base); color: var(--text-main); font-family: var(--font-main); 
   transition: background-color 0.15s ease, color 0.15s ease; 
@@ -55,11 +61,8 @@ input[type="date"] { color-scheme: dark light; }
 [data-theme="main-street-sunshine"] ::-webkit-calendar-picker-indicator,
 [data-theme="cinderella-castle"] ::-webkit-calendar-picker-indicator,
 [data-theme="neverland-skies"] ::-webkit-calendar-picker-indicator,
+[data-theme="pixie-hollow-spring"] ::-webkit-calendar-picker-indicator,
 [data-theme="epcot-spaceship-earth"] ::-webkit-calendar-picker-indicator { filter: invert(0.2); }
-
-/* Font Adjustments */
-[data-theme="retro-arcade"] input, [data-theme="retro-arcade"] button, [data-theme="retro-arcade"] .custom-select-trigger, [data-theme="retro-arcade"] .custom-option { font-size: 11px; }
-[data-theme="wasteland-terminal"] body, [data-theme="wasteland-terminal"] input, [data-theme="wasteland-terminal"] button, [data-theme="wasteland-terminal"] .custom-select-trigger, [data-theme="wasteland-terminal"] .custom-option { font-size: 18px; }
 
 /* Custom Scrollbars */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -68,47 +71,523 @@ input[type="date"] { color-scheme: dark light; }
 ::-webkit-scrollbar-thumb:hover { background: var(--border-hover); }
 
 /* --- 3. LAYOUT ARCHITECTURE --- */
-.app-container { width: 100%; min-height: 100vh; padding: 12px 20px; margin: 0 auto; display: flex; flex-direction: column; gap: 15px; max-width: 100vw; overflow-x: hidden; }
+.app-container { width: 100%; min-height: 100vh; padding: 12px 20px; margin: 0 auto; display: flex; flex-direction: column; gap: 15px; max-width: 100vw; }
 
-/* Responsive System Tray */
-.header-tray { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; background: var(--bg-surface); padding: 15px; border-radius: var(--radius); border: 1px solid var(--border); gap: 10px; }
-.header-brand { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
-.app-version { font-size: 0.65em; opacity: 0.75; font-family: var(--font-main); }
-.header-actions { display: flex; gap: 8px; }
+/* =========================================================================
+   DASHBOARD TOAST ENVIRONMENTAL REACTIONS (Pixie, Bippity, Space, Genie)
+   ========================================================================= */
 
-/* High-Density 2-Row Telemetry */
-.telemetry-tray { display: flex; flex: 1; justify-content: center; align-items: center; gap: 36px; }
-.telemetry-item { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-.telemetry-indicator { font-size: 22px; line-height: 1; display: flex; align-items: center; justify-content: center; }
-.telemetry-text-group { display: flex; flex-direction: column; justify-content: center; line-height: 1.2; text-align: left; }
-.telemetry-label { font-size: 13px; font-weight: 700; color: var(--text-main); }
-.telemetry-sub { font-size: 12px; color: var(--text-muted); }
+/* 1. Space Mountain Sonic Boom: Shakes entire dashboard on hyperspace landing */
+.app-container.fx-space-shaking,
+.app-container.space-shaking {
+  animation: dashboardCameraShake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) 0.12s both;
+}
 
+@keyframes dashboardCameraShake {
+  0% { transform: translate(0, 0); }
+  15% { transform: translate(-4px, 2px); }
+  35% { transform: translate(4px, -3px); }
+  55% { transform: translate(-3px, 1px); }
+  75% { transform: translate(2px, -1px); }
+  90% { transform: translate(-1px, 0.5px); }
+  100% { transform: translate(0, 0); }
+}
+
+/* 2. Pixie Dust Ripple: Warm golden amber shockwave ripples across dashboard panels */
+.app-container.fx-pixie-ripple .panel,
+.app-container.fx-pixie-ripple .header-tray {
+  animation: pixiePanelFlare 0.54s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes pixiePanelFlare {
+  0% { border-color: inherit; }
+  40% { 
+    border-color: #fbbf24; 
+    box-shadow: 0 0 24px rgba(251, 191, 36, 0.55), inset 0 0 16px rgba(251, 191, 36, 0.22); 
+    filter: brightness(1.08); 
+  }
+  100% { border-color: inherit; filter: brightness(1); }
+}
+
+/* 3. Bippity Boppity Cascade: Celestial violet-to-rose chromatic wave sweeps cards */
+.app-container.fx-bippity-cascade .panel,
+.app-container.fx-bippity-cascade .header-tray {
+  animation: bippityPanelWave 0.56s cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+
+@keyframes bippityPanelWave {
+  0% { border-color: inherit; }
+  45% { 
+    border-color: #c084fc; 
+    box-shadow: 0 0 28px rgba(192, 132, 252, 0.55), 0 0 14px rgba(232, 121, 249, 0.4), inset 0 0 12px rgba(192, 132, 252, 0.25); 
+    transform: translateY(-2px); 
+  }
+  100% { border-color: inherit; transform: translateY(0); }
+}
+
+/* 4. Genie Lamp Vapor: Dashboard collective inhale and mystic cobalt/gold exhale */
+.app-container.fx-genie-vapor .panel,
+.app-container.fx-genie-vapor .header-tray {
+  animation: geniePanelInhale 0.62s cubic-bezier(0.25, 0.9, 0.3, 1.1) both;
+}
+
+@keyframes geniePanelInhale {
+  0% { transform: scale(1); border-color: inherit; }
+  32% { 
+    transform: scale(0.993); 
+    border-color: #38bdf8; 
+    box-shadow: 0 0 22px rgba(56, 189, 248, 0.5); 
+  }
+  68% { 
+    transform: scale(1.004); 
+    border-color: #f59e0b; 
+    box-shadow: 0 0 32px rgba(56, 189, 248, 0.65), 0 0 16px rgba(245, 158, 11, 0.45); 
+  }
+  100% { transform: scale(1); border-color: inherit; }
+}
+
+/* =========================================================================
+   THEATRICAL THEME TRANSITION FULLSCREEN STAGE
+   ========================================================================= */
+.theme-transition-stage {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10002;
+  overflow: hidden;
+}
+
+/* 1. Tomorrowland Tron: High-voltage laser scanline with cyan phosphor trail */
+.theme-transition-stage.theme-swapping-tomorrowland-tron::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 6px;
+  background: #22d3ee;
+  box-shadow: 0 0 20px #06b6d4, 0 0 40px #22d3ee, 0 0 80px rgba(6, 182, 212, 0.8);
+  animation: tronLaserSweep 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.theme-transition-stage.theme-swapping-tomorrowland-tron::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(6, 182, 212, 0.2), transparent 70%);
+  animation: tronGridFade 0.5s ease forwards;
+}
+@keyframes tronLaserSweep {
+  0% { transform: translateY(-100%); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translateY(105vh); opacity: 0.85; }
+}
+@keyframes tronGridFade {
+  0% { opacity: 0; }
+  30% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* 2. Haunted Mansion: Spectral cold flash & eerie ghostly fog */
+.theme-transition-stage.theme-swapping-haunted-mansion::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 30%, rgba(168, 85, 247, 0.28), rgba(45, 212, 191, 0.16), transparent 75%);
+  animation: mansionFogFlicker 0.52s ease-in-out forwards;
+}
+@keyframes mansionFogFlicker {
+  0% { opacity: 0; filter: blur(10px); }
+  25% { opacity: 0.95; filter: blur(4px); }
+  45% { opacity: 0.35; }
+  65% { opacity: 0.9; filter: blur(2px); }
+  100% { opacity: 0; filter: blur(12px); }
+}
+
+/* 3. Maleficent's Domain: Acid emerald dragon-fire flare */
+.theme-transition-stage.theme-swapping-maleficent-domain::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 5px solid #84cc16;
+  box-shadow: inset 0 0 70px rgba(132, 204, 22, 0.45), 0 0 50px rgba(168, 85, 247, 0.4);
+  animation: maleficentFireFlare 0.52s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+@keyframes maleficentFireFlare {
+  0% { opacity: 0; transform: scale(1.03); }
+  40% { opacity: 1; transform: scale(1); filter: brightness(1.5); }
+  100% { opacity: 0; transform: scale(0.98); filter: brightness(1); }
+}
+
+/* 4. Fantasmic Sorcerer: Midnight blue & golden starburst explosion */
+.theme-transition-stage.theme-swapping-fantasmic-sorcerer::before {
+  content: '';
+  position: absolute;
+  top: 50%; left: 50%;
+  width: 200vmax; height: 200vmax;
+  transform: translate(-50%, -50%) scale(0);
+  background: radial-gradient(circle, rgba(59, 130, 246, 0.35) 0%, rgba(251, 191, 36, 0.25) 30%, transparent 60%);
+  animation: fantasmicBurst 0.54s cubic-bezier(0.1, 0.8, 0.2, 1) forwards;
+}
+@keyframes fantasmicBurst {
+  0% { transform: translate(-50%, -50%) scale(0); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
+}
+
+/* 5. Cinderella Castle: Royal starlight sparkle wash */
+.theme-transition-stage.theme-swapping-cinderella-castle::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.22), rgba(234, 179, 8, 0.18), transparent);
+  animation: cinderellaWash 0.52s ease-out forwards;
+}
+@keyframes cinderellaWash {
+  0% { opacity: 0; transform: translateY(-24px); }
+  40% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(24px); }
+}
+
+/* 6. Forbidden Mountain: Yeti Alpine frost shatter */
+.theme-transition-stage.theme-swapping-forbidden-mountain::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.25), rgba(245, 158, 11, 0.18), transparent 70%);
+  animation: frostShatter 0.5s ease forwards;
+}
+@keyframes frostShatter {
+  0% { opacity: 0; filter: blur(8px); }
+  35% { opacity: 1; filter: blur(0); }
+  100% { opacity: 0; filter: blur(10px); }
+}
+
+/* 7. Main Street Sunshine: Golden daylight dawn bloom */
+.theme-transition-stage.theme-swapping-main-street-sunshine::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 0%, rgba(217, 119, 6, 0.28), rgba(254, 243, 199, 0.25), transparent 75%);
+  animation: dawnBloom 0.52s ease forwards;
+}
+@keyframes dawnBloom {
+  0% { opacity: 0; transform: scale(0.95); }
+  35% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.02); }
+}
+
+/* 8. Neverland Skies: Teal lagoon aurora sweep */
+.theme-transition-stage.theme-swapping-neverland-skies::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(5, 150, 105, 0.22), rgba(13, 148, 136, 0.18), transparent);
+  animation: auroraSweep 0.52s cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+}
+@keyframes auroraSweep {
+  0% { opacity: 0; transform: translateY(30px); }
+  40% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-30px); }
+}
+
+/* 9. Pixie Hollow Spring: Emerald spring meadow bloom */
+.theme-transition-stage.theme-swapping-pixie-hollow-spring::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(22, 163, 74, 0.25), rgba(234, 179, 8, 0.16), transparent 70%);
+  animation: meadowBloom 0.52s ease forwards;
+}
+@keyframes meadowBloom {
+  0% { opacity: 0; transform: scale(0.96); }
+  40% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.02); }
+}
+
+/* 10. Epcot Spaceship Earth: Geodesic cyber sheen */
+.theme-transition-stage.theme-swapping-epcot-spaceship-earth::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(120deg, transparent 20%, rgba(59, 130, 246, 0.28) 50%, transparent 80%);
+  animation: geodesicSweep 0.5s ease-out forwards;
+}
+@keyframes geodesicSweep {
+  0% { transform: translateX(-100%); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translateX(100%); opacity: 0; }
+}
+
+/* =========================================================================
+   FROZEN MISSION CONTROL 2-ROW HEADER SYSTEM
+   ========================================================================= */
+.mission-control-header {
+  position: -webkit-sticky;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: -12px -20px 5px -20px;
+  padding: 10px 20px 6px 20px;
+  background: var(--bg-base);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  transition: top 0.2s ease;
+}
+
+/* Row 1: Primary Control Bar - True Centering via 3-Column Grid */
+.control-bar-primary {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  background: var(--bg-surface);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+  gap: 12px;
+}
+
+.control-bar-left {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.app-logo-img {
+  height: 42px;
+  width: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 6px rgba(0,0,0,0.3));
+  user-select: none;
+}
+
+.app-version {
+  font-size: 0.65em;
+  opacity: 0.75;
+  font-family: var(--font-main);
+  font-weight: bold;
+}
+
+.control-bar-center {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 0 auto;
+}
+
+.btn-add-pooh-control {
+  padding: 8px 24px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--radius);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  white-space: nowrap;
+}
+
+.btn-add-pooh-control:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.btn-add-pooh-control:active {
+  transform: translateY(0);
+}
+
+.control-bar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Row 2: Telemetry & Traffic Lights Dedicated Ribbon */
+.telemetry-ribbon {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  background: var(--bg-surface);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 8px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  gap: 16px;
+}
+
+.telemetry-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.telemetry-item-clickable {
+  cursor: pointer;
+  padding: 3px 8px;
+  margin: -3px -8px;
+  border-radius: 8px;
+  transition: background 0.18s ease, transform 0.15s ease;
+}
+
+.telemetry-item-clickable:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.telemetry-item-clickable:active {
+  transform: scale(0.98);
+}
+
+.telemetry-indicator {
+  font-size: 20px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.telemetry-text-group {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1.25;
+  text-align: left;
+}
+
+.telemetry-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.telemetry-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Backwards compatibility for thematic ripple effects */
+.header-tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-surface);
+  padding: 15px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  gap: 10px;
+}
+
+/* Mobile & Tablet Responsiveness */
 @media (max-width: 880px) {
-  .telemetry-tray { flex-basis: 100%; order: 3; justify-content: center; justify-items: center; text-align: center; background: var(--bg-input); padding: 10px; border-radius: var(--radius); margin-top: 5px; gap: 12px; }
+  .mission-control-header {
+    top: 5px;
+  }
+  .telemetry-ribbon {
+    padding: 8px 12px;
+    gap: 10px;
+  }
   .telemetry-indicator { font-size: 16px; }
   .telemetry-label { font-size: 11px; }
   .telemetry-sub { font-size: 10px; }
   .details-wrapper { flex-direction: column !important; }
   .details-panel-75, .details-panel-25 { flex: 1 1 100% !important; min-width: 0; width: 100% !important; height: auto; max-height: none; }
 }
-@media (max-width: 600px) {
-  .telemetry-tray {
+
+@media (max-width: 640px) {
+  .control-bar-primary {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .app-logo-img {
+    height: 34px;
+  }
+  .btn-add-pooh-control {
+    padding: 6px 14px;
+    font-size: 12.5px;
+  }
+  .telemetry-ribbon {
     display: grid !important;
-    grid-template-columns: 1fr 1fr !important;
-    grid-template-rows: auto auto !important;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)) !important;
     gap: 10px 14px !important;
     width: 100% !important;
+    padding: 10px 12px;
+  }
+  .telemetry-item {
+    min-width: 0;
     justify-content: flex-start;
   }
-  .telemetry-item { display: flex; align-items: center; gap: 8px; min-width: 0; justify-content: flex-start; }
-  .telemetry-text-group { min-width: 0; overflow: hidden; }
-  .telemetry-label, .telemetry-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .telemetry-text-group {
+    min-width: 0;
+    overflow: hidden;
+  }
+  .telemetry-label, .telemetry-sub {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
 .main-grid { display: grid; grid-template-columns: 1fr; gap: 15px; }
 @media(min-width: 900px) { .main-grid { grid-template-columns: 350px 1fr; } }
-.panel { background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 15px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+
+/* Mobile Repositioning: Hoist Flight Info Window directly below POOHTRAX */
+@media (max-width: 899px) {
+  .main-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .left-col,
+  .right-col,
+  #active-dashboard-canvas {
+    display: contents !important;
+  }
+  #ui-panel-poohtrax {
+    order: 1;
+  }
+  #flight-info-container {
+    order: 2;
+    margin-top: -2px;
+  }
+  #panel-target-surveillance {
+    order: 3;
+  }
+  #panel-oracle {
+    order: 4;
+  }
+  #tikimetry-container {
+    order: 5;
+  }
+  .action-btn-row {
+    order: 6;
+  }
+}
+.panel {
+  background: var(--bg-surface);
+  border: 3px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  transition: border-color 0.22s ease, box-shadow 0.22s ease;
+}
+.panel:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 14px var(--accent);
+}
 .panel-title { font-size: 14px; color: var(--text-muted); text-transform: uppercase; font-weight: 600; margin-bottom: 2px; }
 
 /* --- 4. UI COMPONENTS --- */
@@ -122,7 +601,8 @@ input[type="date"] { color-scheme: dark light; }
 
 .status-badge { display: inline-block; padding: 0 10px; border-radius: var(--radius); background: var(--bg-badge); color: var(--text-badge); font-weight: bold; font-size: 14px; text-align: center; white-space: normal; word-wrap: break-word; }
 .status-buy { background: var(--success); color: var(--text-inverse); }
-.status-hold { background: var(--warning); color: var(--text-inverse); }
+.status-hold, .status-wait { background: var(--warning); color: #18181b; }
+.status-surge { background: var(--danger); color: var(--text-inverse); }
 
 /* --- 5. CUSTOM IN-DOM SELECTS --- */
 .custom-select { position: relative; width: 100%; user-select: none; }
@@ -170,18 +650,40 @@ input[type="date"] { color-scheme: dark light; }
 .custom-optgroup { padding: 5px 10px; font-size: 11px; font-weight: bold; color: var(--text-muted); background: var(--bg-input); text-transform: uppercase; border-bottom: 1px solid var(--border); }
 
 /* --- 6. PRICE GAUGE & CHART --- */
-#badge-oracle-recommendation-status, #container-price-spectrum-gauge {
-  height: 38px; min-height: 38px; max-height: 38px; display: flex; align-items: center; justify-content: center;
-  border-radius: var(--radius); margin-top: 4px; margin-bottom: 8px; width: 100%; box-sizing: border-box;
+#badge-oracle-recommendation-status {
+  min-height: 40px;
+  height: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius);
+  margin-top: 4px;
+  margin-bottom: 8px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+#container-price-spectrum-gauge {
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius);
+  margin-top: 4px;
+  margin-bottom: 8px;
+  width: 100%;
+  box-sizing: border-box;
 }
 .gauge-container { overflow: visible; position: relative; border: none; flex-direction: row; }
-.gauge-segment { height: 100%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: bold; color: var(--text-inverse); font-family: var(--font-heading); }
+.gauge-segment { height: 100%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: bold; color: var(--text-inverse); font-family: var(--font-main); }
 .gauge-low { flex: 1; background: var(--success); opacity: 0.8; }
 .gauge-typ { flex: 2; background: var(--warning); opacity: 0.8; }
 .gauge-hi { flex: 1; background: var(--danger); opacity: 0.8; }
 .gauge-marker { position: absolute; top: -5px; width: 3px; height: 48px; background: var(--text-main); box-shadow: 0 0 6px rgba(0,0,0,0.7); z-index: 3; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; transition: left 0.3s ease; }
 
-.chart-wrapper { display: flex; gap: 10px; align-items: stretch; margin-top: 5px; margin-bottom: 48px; }
+.chart-wrapper { display: flex; gap: 10px; align-items: stretch; margin-top: 5px; margin-bottom: 64px; }
 .y-axis { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-size: 10px; color: var(--text-muted); text-align: right; padding-bottom: 24px; border-right: 1px solid var(--border); padding-right: 5px; min-width: 40px; position: relative; padding-top: 10px; padding-left: 20px; }
 .y-axis-label-vert { position: absolute; left: 0; top: 50%; transform: translateY(-50%) rotate(180deg); writing-mode: vertical-rl; font-weight: bold; color: var(--text-main); font-size: 10px; white-space: nowrap; }
 
@@ -192,22 +694,146 @@ input[type="date"] { color-scheme: dark light; }
 
 .x-axis-label { position: absolute; bottom: -22px; font-size: 9px; color: var(--text-muted); white-space: nowrap; text-align: center; line-height: 1.1; transform: translateX(-50%); left: 50%; }
 .x-axis-label .date { display: block; font-weight: bold; color: var(--text-main); font-size: 10px; }
-.anchor-label-block { position: absolute; bottom: -48px; font-size: 10px; color: var(--text-muted); text-align: center; line-height: 1.3; white-space: nowrap; transform: translateX(-50%); left: 50%; }
+.anchor-label-block { position: absolute; bottom: -62px; font-size: 10px; color: var(--text-muted); text-align: center; line-height: 1.3; white-space: nowrap; transform: translateX(-50%); left: 50%; }
 
 .chart-svg-layer { position: absolute; top: 10px; left: 10px; right: 10px; bottom: 28px; z-index: 1; pointer-events: none; }
 .chart-scatter-dot { position: absolute; width: 8px; height: 8px; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 3; }
 
 .oracle-anchors-container { font-size: 13px; line-height: 1.6; margin-top: 4px; text-align: center; }
 
-/* --- 7. DASHBOARD GRID & ACTION ROW --- */
+/* --- 7. DASHBOARD GRID & FLIGHT PASSPORT STRIP --- */
 .details-wrapper { display: flex; gap: 15px; flex-wrap: wrap; width: 100%; }
-.details-panel-75, .details-panel-25 { min-height: 175px; height: auto; }
-.itinerary-note-banner { border: 1px dashed var(--border-hover); background: var(--bg-input); }
+.details-panel-passport {
+  width: 100% !important;
+  flex: 1 1 100% !important;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 
-.itinerary-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; font-size: 11px; line-height: 1.5; color: var(--text-main); }
-.itinerary-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.itinerary-carriers { white-space: normal; word-break: break-word; }
-@media (max-width: 600px) { .itinerary-grid { grid-template-columns: 1fr; } }
+/* Flight Passport Strip: Ultra-compact, elegant single-row bar */
+.flight-passport-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.passport-badge-cluster {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.passport-tag-badge {
+  font-weight: 800;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.passport-route-badge {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.passport-dates-badge {
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.passport-pax-badge {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.passport-meta-divider {
+  color: var(--border);
+  opacity: 0.6;
+  user-select: none;
+}
+
+.passport-actions-cluster {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.btn-passport-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 3px 9px;
+  height: 28px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  border-radius: var(--radius);
+  border-color: var(--border);
+}
+
+.btn-passport-action.btn-pull-live {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.passport-log-count-badge {
+  background: var(--accent);
+  color: var(--text-inverse);
+  padding: 1px 5px;
+  border-radius: 10px;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.itinerary-note-banner {
+  border: 1px dashed var(--border-hover);
+  background: var(--bg-input);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  font-size: 11px;
+  color: var(--text-main);
+  line-height: 1.3;
+}
+
+/* Mobile wrapping for Flight Passport Strip */
+@media (max-width: 640px) {
+  .flight-passport-strip {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .passport-badge-cluster {
+    width: 100%;
+    font-size: 12px;
+    gap: 6px;
+  }
+  .passport-actions-cluster {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .btn-passport-action {
+    width: 100%;
+    height: 32px;
+    font-size: 11px;
+  }
+}
 
 .action-btn-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: 100%; }
 .action-btn-row > button { width: 100%; min-height: 42px; padding: 0 8px; font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -247,7 +873,32 @@ input[type="date"] { color-scheme: dark light; }
 .hidden { display: none !important; }
 
 /* --- 9. TOAST NOTIFICATIONS --- */
-.toast-container { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); z-index: 10001; pointer-events: none; display: flex; flex-direction: column; gap: 10px; }
+.toast-container { 
+  position: fixed; 
+  top: 20px; 
+  left: 50%; 
+  transform: translateX(-50%); 
+  z-index: 10001; 
+  pointer-events: none; 
+  display: flex; 
+  flex-direction: column; 
+  gap: 10px; 
+}
+
+/* Subtle camera shake localized to toast container on Space Mountain hypersonic entry */
+.toast-container.space-mountain-shaking {
+  animation: spaceCameraShake 0.32s cubic-bezier(0.36, 0.07, 0.19, 0.97) 0.12s both;
+}
+
+@keyframes spaceCameraShake {
+  0% { transform: translateX(-50%) translate(0, 0); }
+  20% { transform: translateX(-50%) translate(-4px, 1px); }
+  40% { transform: translateX(-50%) translate(4px, -1px); }
+  60% { transform: translateX(-50%) translate(-2px, 1px); }
+  80% { transform: translateX(-50%) translate(2px, 0); }
+  100% { transform: translateX(-50%) translate(0, 0); }
+}
+
 .theme-toast { 
   background: var(--bg-surface); 
   color: var(--text-main); 
@@ -259,15 +910,10 @@ input[type="date"] { color-scheme: dark light; }
   display: flex; 
   align-items: center; 
   gap: 10px; 
+  position: relative;
+  max-height: 140px;
+  overflow: visible;
   animation: magicalBloomIn 0.38s cubic-bezier(0.18, 1.25, 0.35, 1.15) forwards, livingAura 2.5s ease-in-out infinite alternate; 
-  transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1),
-              margin 0.35s cubic-bezier(0.4, 0, 0.2, 1),
-              padding 0.35s cubic-bezier(0.4, 0, 0.2, 1),
-              opacity 0.3s ease,
-              transform 0.3s ease,
-              filter 0.3s ease;
-  max-height: 120px;
-  overflow: hidden;
 }
 @keyframes magicalBloomIn { 
   0% { opacity: 0; transform: translateY(-18px) scale(0.85); box-shadow: 0 0 30px var(--accent); } 
@@ -278,15 +924,241 @@ input[type="date"] { color-scheme: dark light; }
   0% { box-shadow: var(--shadow), 0 0 12px var(--accent); }
   100% { box-shadow: var(--shadow), 0 0 22px var(--accent); }
 }
+
+/* Decoupled Exit Collapse: preserves height for first 260ms so streaks and spirals fly uncrushed */
 .theme-toast.magic-collapsing {
+  pointer-events: none !important;
+  animation-fill-mode: forwards !important;
+  transition: max-height 0.22s cubic-bezier(0.4, 0, 0.2, 1) 0.26s,
+              margin 0.22s cubic-bezier(0.4, 0, 0.2, 1) 0.26s,
+              padding 0.22s cubic-bezier(0.4, 0, 0.2, 1) 0.26s !important;
   max-height: 0 !important;
   padding-top: 0 !important;
   padding-bottom: 0 !important;
   margin-top: 0 !important;
   margin-bottom: -10px !important;
-  opacity: 0 !important;
-  filter: blur(6px) !important;
-  transform: translateY(-14px) scale(0.92) !important;
+}
+
+/* Default collapse exit if no specific theme applies */
+.theme-toast:not([class*="toast-style-"]).magic-collapsing {
+  animation: toastDefaultExit 0.36s cubic-bezier(0.4, 0, 0.2, 1) forwards !important;
+}
+
+@keyframes toastDefaultExit {
+  0% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+  100% { opacity: 0; transform: translateY(-20px) scale(0.9); filter: blur(6px); }
+}
+
+/* Ambient Sparkles Layer for Themed Toasts */
+.toast-sparkles-layer {
+  position: absolute;
+  inset: -4px;
+  pointer-events: none;
+  overflow: visible;
+  border-radius: inherit;
+  z-index: 1;
+}
+
+.sparkle-particle {
+  position: absolute;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0.85;
+  display: inline-block;
+  user-select: none;
+}
+
+.sparkle-particle.p1 {
+  top: 6px;
+  left: 14px;
+  animation: sparkleTwinkle1 2.4s ease-in-out infinite;
+}
+
+.sparkle-particle.p2 {
+  top: 8px;
+  right: 18px;
+  font-size: 14px;
+  animation: sparkleTwinkle2 2.8s ease-in-out infinite 0.6s;
+}
+
+.sparkle-particle.p3 {
+  bottom: 6px;
+  right: 48px;
+  font-size: 11px;
+  animation: sparkleTwinkle3 2.1s ease-in-out infinite 1.2s;
+}
+
+@keyframes sparkleTwinkle1 {
+  0% { transform: translateY(0) scale(0.65) rotate(0deg); opacity: 0.2; }
+  50% { transform: translateY(-4px) scale(1.2) rotate(45deg); opacity: 0.95; }
+  100% { transform: translateY(0) scale(0.65) rotate(90deg); opacity: 0.2; }
+}
+
+@keyframes sparkleTwinkle2 {
+  0% { transform: translateY(0) scale(0.7) rotate(0deg); opacity: 0.25; }
+  50% { transform: translateY(3px) scale(1.25) rotate(-60deg); opacity: 1; }
+  100% { transform: translateY(0) scale(0.7) rotate(-120deg); opacity: 0.25; }
+}
+
+@keyframes sparkleTwinkle3 {
+  0% { transform: translate(0, 0) scale(0.6); opacity: 0.15; }
+  50% { transform: translate(-3px, -3px) scale(1.15); opacity: 0.85; }
+  100% { transform: translate(0, 0) scale(0.6); opacity: 0.15; }
+}
+
+/* Segmented Control (iOS-Style Slider) */
+.segmented-control {
+  display: inline-flex;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 3px;
+  gap: 4px;
+}
+.segmented-btn {
+  background: transparent;
+  border: none;
+  border-radius: 16px;
+  padding: 5px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.segmented-btn:hover {
+  color: var(--text-main);
+}
+.segmented-btn.active {
+  background: var(--accent);
+  color: var(--text-inverse);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+}
+
+/* =========================================================================
+   FOUR DISTINCT CINEMATIC DISNEY TOAST ANIMATIONS (Entry, 5s Hold, Magic Exit)
+   ========================================================================= */
+
+/* --- 1. ✨ PIXIE DUST (Tinker Bell / Peter Pan Golden Magic) --- */
+.theme-toast.toast-style-pixie-dust:not(.magic-collapsing) {
+  border-color: #fbbf24 !important;
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.22), rgba(245, 158, 11, 0.12)), var(--bg-surface) !important;
+  animation: pixieDustBloom 0.65s cubic-bezier(0.22, 1.25, 0.36, 1.15) forwards, pixieDustShimmer 2.2s ease-in-out infinite alternate !important;
+}
+.theme-toast.toast-style-pixie-dust .sparkle-particle {
+  color: #fef08a;
+  text-shadow: 0 0 6px #fbbf24, 0 0 14px #f59e0b;
+}
+.theme-toast.toast-style-pixie-dust.magic-collapsing {
+  border-color: #fde68a !important;
+  animation: pixieDissolveOut 0.46s cubic-bezier(0.4, 0, 0.2, 1) forwards !important;
+}
+@keyframes pixieDustBloom {
+  0% { opacity: 0; transform: translateY(-110px) scale(0.3) rotate(-14deg); filter: brightness(2.8) blur(5px); }
+  60% { opacity: 1; transform: translateY(12px) scale(1.08) rotate(3deg); filter: brightness(1.3) blur(0); }
+  82% { transform: translateY(-4px) scale(0.97) rotate(-1deg); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); filter: brightness(1); }
+}
+@keyframes pixieDustShimmer {
+  0% { box-shadow: 0 0 16px rgba(251, 191, 36, 0.45), inset 0 0 10px rgba(251, 191, 36, 0.18); }
+  100% { box-shadow: 0 0 32px rgba(251, 191, 36, 0.85), 0 0 8px rgba(255, 255, 255, 0.7), inset 0 0 18px rgba(251, 191, 36, 0.3); }
+}
+@keyframes pixieDissolveOut {
+  0% { opacity: 1; transform: translateY(0) scale(1); filter: brightness(1) blur(0); }
+  35% { opacity: 1; transform: translateY(6px) scale(1.12); filter: brightness(2.8) drop-shadow(0 0 18px #fbbf24) blur(1px); }
+  100% { opacity: 0; transform: translateY(-90px) scale(0.2) rotate(8deg); filter: brightness(3.5) blur(16px); }
+}
+
+/* --- 2. 🪄 BIPPITY BOPPITY BOO (Fairy Godmother Arc & Wand Flourish) --- */
+.theme-toast.toast-style-bippity-boppity:not(.magic-collapsing) {
+  border-color: #c084fc !important;
+  background: linear-gradient(135deg, rgba(192, 132, 252, 0.24), rgba(232, 121, 249, 0.14)), var(--bg-surface) !important;
+  animation: bippitySwoop 0.64s cubic-bezier(0.25, 1.4, 0.4, 1.1) forwards, bippityCelestial 2.4s ease-in-out infinite alternate !important;
+}
+.theme-toast.toast-style-bippity-boppity .sparkle-particle {
+  color: #f0abfc;
+  text-shadow: 0 0 8px #c084fc, 0 0 16px #e879f9;
+}
+.theme-toast.toast-style-bippity-boppity.magic-collapsing {
+  border-color: #e879f9 !important;
+  animation: bippitySwirlOut 0.44s cubic-bezier(0.4, 0, 0.2, 1) forwards !important;
+}
+@keyframes bippitySwoop {
+  0% { opacity: 0; transform: translateY(-120px) translateX(90px) rotate(26deg) scale(0.4); filter: blur(6px); }
+  65% { opacity: 1; transform: translateY(8px) translateX(-8px) rotate(-6deg) scale(1.06); filter: blur(0); }
+  85% { transform: translateY(-2px) translateX(2px) rotate(2deg) scale(0.98); }
+  100% { opacity: 1; transform: translateY(0) translateX(0) rotate(0deg) scale(1); }
+}
+@keyframes bippityCelestial {
+  0% { box-shadow: 0 0 18px rgba(192, 132, 252, 0.45), inset 0 0 10px rgba(232, 121, 249, 0.2); }
+  100% { box-shadow: 0 0 34px rgba(192, 132, 252, 0.85), 0 0 10px rgba(244, 114, 182, 0.5), inset 0 0 18px rgba(232, 121, 249, 0.35); }
+}
+@keyframes bippitySwirlOut {
+  0% { opacity: 1; transform: translateY(0) rotate(0deg) scale(1); filter: blur(0); }
+  30% { opacity: 0.95; transform: translateY(-6px) rotate(-12deg) scale(1.04); filter: blur(1px); }
+  100% { opacity: 0; transform: translateY(-70px) rotate(180deg) scale(0.1); filter: blur(14px) brightness(1.8); }
+}
+
+/* --- 3. 🚀 SPACE MOUNTAIN HYPERSPACE (Neon Warp Tunnel & Lightspeed Jump) --- */
+.theme-toast.toast-style-space-mountain:not(.magic-collapsing) {
+  border-color: #22d3ee !important;
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.26), rgba(14, 116, 144, 0.16)), var(--bg-surface) !important;
+  animation: spaceWarpIn 0.50s cubic-bezier(0.12, 1.15, 0.28, 1.1) forwards, spaceHyperPulse 1.8s ease-in-out infinite alternate !important;
+}
+.theme-toast.toast-style-space-mountain .sparkle-particle {
+  color: #a5f3fc;
+  text-shadow: 0 0 8px #22d3ee, 0 0 16px #06b6d4;
+}
+.theme-toast.toast-style-space-mountain.magic-collapsing {
+  border-color: #67e8f9 !important;
+  animation: spaceWarpOut 0.38s cubic-bezier(0.65, 0, 0.35, 1) forwards !important;
+}
+@keyframes spaceWarpIn {
+  0% { opacity: 0; transform: translateY(-160px) scaleX(3.8) scaleY(0.12); filter: blur(12px) brightness(2.5); }
+  55% { opacity: 1; transform: translateY(4px) scaleX(0.88) scaleY(1.18); filter: blur(0) brightness(1.6); }
+  75% { transform: translateY(-2px) scaleX(1.04) scaleY(0.96); filter: brightness(1.2); }
+  100% { opacity: 1; transform: translateY(0) scale(1); filter: brightness(1); }
+}
+@keyframes spaceHyperPulse {
+  0% { box-shadow: 0 0 18px rgba(34, 211, 238, 0.5), inset 0 0 10px rgba(6, 182, 212, 0.25); }
+  100% { box-shadow: 0 0 36px rgba(34, 211, 238, 0.9), 0 0 12px rgba(255, 255, 255, 0.85), inset 0 0 20px rgba(34, 211, 238, 0.4); }
+}
+@keyframes spaceWarpOut {
+  0% { opacity: 1; transform: translateX(0) scale(1); filter: blur(0); }
+  25% { opacity: 1; transform: translateX(-35px) scaleX(0.9) scaleY(1.05); filter: brightness(1.6); }
+  100% { opacity: 0; transform: translateX(260%) scaleX(4.5) scaleY(0.15); filter: blur(18px) brightness(3.0); }
+}
+
+/* --- 4. 🧞 GENIE LAMP WONDER (Mystic Blue Flame & Desert Lamp Funnel) --- */
+.theme-toast.toast-style-genie-lamp:not(.magic-collapsing) {
+  border-color: #38bdf8 !important;
+  transform-origin: bottom center;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.24), rgba(245, 158, 11, 0.15)), var(--bg-surface) !important;
+  animation: genieSmokeIn 0.66s cubic-bezier(0.2, 0.9, 0.25, 1.2) forwards, genieMysticFlame 2.2s ease-in-out infinite alternate !important;
+}
+.theme-toast.toast-style-genie-lamp .sparkle-particle {
+  color: #7dd3fc;
+  text-shadow: 0 0 8px #38bdf8, 0 0 14px #f59e0b;
+}
+.theme-toast.toast-style-genie-lamp.magic-collapsing {
+  border-color: #f59e0b !important;
+  transform-origin: bottom center;
+  animation: genieLampExit 0.44s cubic-bezier(0.55, 0, 0.1, 1) forwards !important;
+}
+@keyframes genieSmokeIn {
+  0% { opacity: 0; transform: translateY(60px) scaleX(0.04) scaleY(0.1) skewX(45deg); filter: blur(12px) brightness(2.2); }
+  60% { opacity: 1; transform: translateY(-12px) scale(1.24) skewX(-10deg); filter: blur(0) brightness(1.2); }
+  82% { transform: translateY(2px) scale(0.97) skewX(2deg); }
+  100% { opacity: 1; transform: translateY(0) scale(1) skewX(0); filter: brightness(1); }
+}
+@keyframes genieMysticFlame {
+  0% { box-shadow: 0 0 20px rgba(56, 189, 248, 0.5), 0 0 10px rgba(245, 158, 11, 0.35); }
+  100% { box-shadow: 0 0 38px rgba(56, 189, 248, 0.85), 0 0 18px rgba(245, 158, 11, 0.65), inset 0 0 16px rgba(56, 189, 248, 0.25); }
+}
+@keyframes genieLampExit {
+  0% { opacity: 1; transform: translateY(0) scale(1) skewX(0); filter: blur(0); }
+  30% { opacity: 0.95; transform: translateY(-8px) scaleX(0.4) scaleY(1.8) skewX(12deg); filter: brightness(1.5); }
+  100% { opacity: 0; transform: translateY(110px) scale(0.02) skewX(-38deg); filter: blur(16px) brightness(2.5); }
 }
 
 /* Deep-Link Router Flight Cards */
@@ -305,12 +1177,13 @@ input[type="date"] { color-scheme: dark light; }
 }
 
 .target-surveillance-panel {
-  border: 1px solid var(--border);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  border: 3px solid var(--border);
+  transition: border-color 0.22s ease, box-shadow 0.22s ease;
 }
 
 .target-surveillance-panel:hover {
-  border-color: var(--border-hover);
+  border-color: var(--accent);
+  box-shadow: 0 0 14px var(--accent);
 }
 
 .target-delta-pill {
@@ -329,7 +1202,7 @@ input[type="date"] { color-scheme: dark light; }
 }
 
 .chart-target-badge {
-  font-family: var(--font-heading);
+  font-family: var(--font-main);
 }
 
 .holiday-chart-pin {

@@ -1,0 +1,389 @@
+{
+  "entities": {
+    "MarketObservation": {
+      "title": "MarketObservation",
+      "description": "Immutable ground-truth airline fare observation from live Ignav or fixture search with Top-5 offers and market distribution stats for trending analysis",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for observation",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "description": "Verified owner email address",
+          "maxLength": 120
+        },
+        "routeId": {
+          "type": "string",
+          "description": "Associated POOHTRAX tracked route ID",
+          "maxLength": 128
+        },
+        "origin": {
+          "type": "string",
+          "description": "3-letter IATA origin airport code",
+          "minLength": 3,
+          "maxLength": 3
+        },
+        "dest": {
+          "type": "string",
+          "description": "3-letter IATA destination airport code",
+          "minLength": 3,
+          "maxLength": 3
+        },
+        "depDate": {
+          "type": "string",
+          "description": "Departure date in YYYY-MM-DD format",
+          "maxLength": 10
+        },
+        "retDate": {
+          "type": "string",
+          "description": "Optional return date in YYYY-MM-DD format",
+          "maxLength": 10
+        },
+        "cabin": {
+          "type": "string",
+          "description": "Cabin class requested",
+          "enum": ["economy", "premium", "business", "first"]
+        },
+        "pax": {
+          "type": "number",
+          "description": "Passenger count (1-9)"
+        },
+        "stopFilter": {
+          "type": "string",
+          "description": "Stop preference filter",
+          "enum": ["nonstop", "1stop", "any"]
+        },
+        "observedLowestFare": {
+          "type": "number",
+          "description": "Lowest verified fare price detected"
+        },
+        "currency": {
+          "type": "string",
+          "description": "Currency code",
+          "enum": ["USD", "CAD"]
+        },
+        "carrierCode": {
+          "type": "string",
+          "description": "Marketing carrier IATA code",
+          "maxLength": 6
+        },
+        "flightNumber": {
+          "type": "string",
+          "description": "Operating flight number",
+          "maxLength": 20
+        },
+        "operatingCarrier": {
+          "type": "string",
+          "description": "Operating carrier name",
+          "maxLength": 80
+        },
+        "stops": {
+          "type": "number",
+          "description": "Number of intermediate stops"
+        },
+        "durationMinutes": {
+          "type": "number",
+          "description": "Total outbound flight duration in minutes"
+        },
+        "departureTimeLocal": {
+          "type": "string",
+          "description": "Local departure timestamp",
+          "maxLength": 40
+        },
+        "ignavId": {
+          "type": "string",
+          "description": "Ignav unique offer identifier",
+          "maxLength": 128
+        },
+        "enginePredictedFare": {
+          "type": "number",
+          "description": "AeroFlux predicted benchmark fare at observation time"
+        },
+        "predictionDelta": {
+          "type": "number",
+          "description": "Observed fare minus Engine predicted fare"
+        },
+        "daysToDeparture": {
+          "type": "number",
+          "description": "Days between observation date and departure date"
+        },
+        "dayOfWeek": {
+          "type": "number",
+          "description": "Day of week (0=Sunday to 6=Saturday)"
+        },
+        "isHoliday": {
+          "type": "boolean",
+          "description": "Whether observation falls within a holiday surge window"
+        },
+        "observedAt": {
+          "type": "string",
+          "description": "ISO timestamp of observation",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Creation timestamp",
+          "maxLength": 40
+        },
+        "mode": {
+          "type": "string",
+          "description": "Ingestion mode: live or fixture",
+          "enum": ["live", "fixture"]
+        },
+        "cached": {
+          "type": "boolean",
+          "description": "Whether result was served from 15-min cooldown cache"
+        },
+        "topOffers": {
+          "type": "array",
+          "description": "Up to 5 lowest verified offer summaries from the Ignav pull"
+        },
+        "marketStats": {
+          "type": "object",
+          "description": "Aggregate min, median, max, nonstop min, offerCount, and carriers observed"
+        }
+      },
+      "required": [
+        "id",
+        "ownerEmail",
+        "origin",
+        "dest",
+        "depDate",
+        "cabin",
+        "observedLowestFare",
+        "currency",
+        "carrierCode",
+        "flightNumber",
+        "observedAt",
+        "createdAt",
+        "mode"
+      ]
+    },
+    "TrackedRoute": {
+      "title": "TrackedRoute",
+      "description": "Cloud-synced POOHTRAX monitored route with multi-cabin Zurgulate targets, cabin anchors, and latest Top-5 snapshot",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique route ID",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "description": "Verified owner email address",
+          "maxLength": 120
+        },
+        "tag": {
+          "type": "string",
+          "description": "Display trip name",
+          "maxLength": 120
+        },
+        "origin": {
+          "type": "string",
+          "description": "3-letter IATA origin code",
+          "minLength": 3,
+          "maxLength": 3
+        },
+        "dest": {
+          "type": "string",
+          "description": "3-letter IATA destination code",
+          "minLength": 3,
+          "maxLength": 3
+        },
+        "returnOrigin": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "returnDest": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["USD", "CAD"]
+        },
+        "horizon": {
+          "type": "number"
+        },
+        "trackingDuration": {
+          "type": "number"
+        },
+        "currentPrice": {
+          "type": "number"
+        },
+        "dataPoints": {
+          "type": "array"
+        },
+        "historyLog": {
+          "type": "array"
+        },
+        "tripType": {
+          "type": "string",
+          "enum": ["round-trip", "one-way", "open-jaw"]
+        },
+        "depDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "retDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "pax": {
+          "type": "number"
+        },
+        "cabin": {
+          "type": "string",
+          "enum": ["economy", "premium", "business", "first"]
+        },
+        "stopFilter": {
+          "type": "string",
+          "enum": ["nonstop", "1stop", "any"]
+        },
+        "preBuffer": {
+          "type": "number"
+        },
+        "coreSpan": {
+          "type": "number"
+        },
+        "postBuffer": {
+          "type": "number"
+        },
+        "airlines": {
+          "type": "array"
+        },
+        "latestNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "verifiedSpots": {
+          "type": "array"
+        },
+        "targetFares": {
+          "type": "object"
+        },
+        "cabinAnchors": {
+          "type": "object"
+        },
+        "latestTopOffers": {
+          "type": "array"
+        },
+        "latestMarketStats": {
+          "type": "object"
+        },
+        "latestPullAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "excludeBasicEconomy": {
+          "type": "boolean"
+        },
+        "timeOfDay": {
+          "type": "string",
+          "enum": ["anytime", "morning", "afternoon", "evening"]
+        },
+        "holidayDays": {
+          "type": "array"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "archetypeLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "children": {
+          "type": "number"
+        },
+        "infantsInSeat": {
+          "type": "number"
+        },
+        "infantsOnLap": {
+          "type": "number"
+        },
+        "checkedBags": {
+          "type": "number"
+        },
+        "excludedAirlines": {
+          "type": "array"
+        },
+        "returnTimeOfDay": {
+          "type": "string",
+          "enum": ["anytime", "morning", "afternoon", "evening"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "id",
+        "ownerEmail",
+        "tag",
+        "origin",
+        "dest",
+        "currency",
+        "horizon",
+        "trackingDuration",
+        "currentPrice",
+        "tripType",
+        "depDate",
+        "cabin",
+        "stopFilter",
+        "updatedAt"
+      ]
+    },
+    "TelemetrySettings": {
+      "title": "TelemetrySettings",
+      "description": "Owner-synced Ignav token counter and Fetch Shield circuit-breaker settings",
+      "type": "object",
+      "properties": {
+        "ownerEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "apiFetches": {
+          "type": "number"
+        },
+        "isShieldEnabled": {
+          "type": "boolean"
+        },
+        "lockThreshold": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerEmail",
+        "apiFetches",
+        "isShieldEnabled",
+        "lockThreshold",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/scrooge_grotto/{observationId}": {
+      "schema": "MarketObservation",
+      "description": "Immutable collection of ground-truth airline fare observations, Top-5 offers, and market stats for trending analysis"
+    },
+    "/poohtrax/{routeId}": {
+      "schema": "TrackedRoute",
+      "description": "Always-active POOHTRAX monitored flight routes, targets, and verified cabin anchors"
+    },
+    "/tronminal/{settingId}": {
+      "schema": "TelemetrySettings",
+      "description": "Always-active Flynn's Terminal API token usage counter and Fetch Shield settings"
+    }
+  }
+}

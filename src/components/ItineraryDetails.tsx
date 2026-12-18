@@ -3,21 +3,25 @@ import { Route } from '../types';
 
 interface ItineraryDetailsProps {
   route: Route;
+  onOpenFlightHistory?: () => void;
+  flightHistoryCount?: number;
+  onTriggerLivePull?: () => void;
+  onOpenManualTrueUp?: () => void;
+  onOpenFlightSpecs?: () => void;
 }
 
-const TIME_OF_DAY_LABELS: Record<string, string> = {
-  anytime: 'Anytime',
-  morning: 'Morning (06:00 - 12:00)',
-  afternoon: 'Afternoon (12:00 - 18:00)',
-  evening: 'Evening / Redeye (18:00+)',
-};
-
-export const ItineraryDetails: React.FC<ItineraryDetailsProps> = ({ route }) => {
+export const ItineraryDetails: React.FC<ItineraryDetailsProps> = ({
+  route,
+  onOpenFlightHistory,
+  flightHistoryCount = 0,
+  onTriggerLivePull,
+  onOpenManualTrueUp,
+  onOpenFlightSpecs,
+}) => {
   const d1 = route.depDate
     ? new Date(route.depDate).toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
-        year: 'numeric',
       })
     : 'TBD';
 
@@ -25,141 +29,112 @@ export const ItineraryDetails: React.FC<ItineraryDetailsProps> = ({ route }) => 
     ? new Date(route.retDate).toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
-        year: 'numeric',
       })
     : 'TBD';
 
   const isOneWay = route.tripType === 'one-way';
   const isOpenJaw = route.tripType === 'open-jaw' || (route.returnOrigin && route.returnOrigin !== route.dest);
 
-  const typeStr = isOneWay
-    ? 'One-Way'
+  const datesSummary = isOneWay ? d1 : `${d1} – ${d2}`;
+  const routeSummary = isOneWay
+    ? `${route.origin} ➔ ${route.dest}`
     : isOpenJaw
-    ? 'Open-Jaw'
-    : 'Round-Trip';
+    ? `${route.origin} ➔ ${route.dest} (🔀)`
+    : `${route.origin} ⇄ ${route.dest}`;
 
   const cabStr = route.cabin
     ? route.cabin.charAt(0).toUpperCase() + route.cabin.slice(1)
     : 'Economy';
 
-  let filterLabel = 'Nonstop Only';
-  if (route.stopFilter === '1stop') filterLabel = 'Max 1 Stop';
-  if (route.stopFilter === 'any') filterLabel = 'Any Stops';
-
-  let carrierBadges = 'Any';
-  if (route.airlines && route.airlines.length > 0) {
-    carrierBadges = route.airlines.map((c) => `[${c}]`).join(' ');
-  }
-
-  // Handle return leg endpoints (supporting standard or open-jaw)
-  const returnOrigin = route.returnOrigin || route.dest;
-  const returnDest = route.returnDest || route.origin;
-
-  const timeLabel = route.timeOfDay ? TIME_OF_DAY_LABELS[route.timeOfDay] || 'Anytime' : 'Anytime';
-
   return (
-    <div className="panel details-panel-75">
-      <div className="panel-title">Selected Itinerary Details</div>
-      <div style={{ marginTop: '2px', display: 'flex', flexDirection: 'column', gap: '8px' }} id="ui-itinerary-details">
-        <div className="itinerary-grid">
-          {/* Column 1: Routing & Dates */}
-          <div className="itinerary-col">
-            <div className="itinerary-tag">
-              🏷️ <strong>{route.tag}</strong> ({typeStr})
-            </div>
-            <div>
-              🛫 <strong>Outbound:</strong> {route.origin} ➔ {route.dest} ({d1})
-            </div>
-            {!isOneWay && (
-              <div>
-                {isOpenJaw ? '🔀' : '🛬'} <strong>Return:</strong> {returnOrigin} ➔ {returnDest} ({d2})
-              </div>
-            )}
-            <div>
-              🛑 <strong>Fare Filter:</strong> {filterLabel}
-            </div>
+    <div className="panel details-panel-passport" id="panel-poohtrax-trax">
+      {/* Flight Passport Strip: Ultra-compact, elegant single-row bar */}
+      <div className="flight-passport-strip">
+        {/* Left: Traveler Boarding Badge */}
+        <div className="passport-badge-cluster">
+          <div className="passport-tag-badge" title={route.tag}>
+            🏷️ <strong>{route.tag}</strong>
           </div>
-
-          {/* Column 2: Cabin, Carry-on & Time Window */}
-          <div className="itinerary-col">
-            <div>
-              👤 <strong>Passengers:</strong> {route.pax} PAX • {cabStr}
-            </div>
-            <div>
-              {route.excludeBasicEconomy ? (
-                <span>
-                  🧳 <strong style={{ color: 'var(--success)' }}>Carry-On Included</strong> (No Basic Econ)
-                </span>
-              ) : (
-                <span>
-                  🧳 <strong>Basic Economy:</strong> Permitted
-                </span>
-              )}
-            </div>
-            <div>
-              ⏰ <strong>Departure:</strong> {timeLabel}
-            </div>
-            <div className="itinerary-carriers">
-              ✈️ <strong>Carriers:</strong> {carrierBadges}
-            </div>
+          <div className="passport-meta-divider">•</div>
+          <div className="passport-route-badge">
+            🛫 <strong>{routeSummary}</strong>
           </div>
-
-          {/* Column 3: Horizon & Tracking Engine */}
-          <div className="itinerary-col">
-            <div>
-              ⏱️ <strong>Tracking:</strong> {route.trackingDuration} Days ({route.currency})
-            </div>
-            <div>
-              🔭 <strong>Genesis Sweep:</strong> {route.horizon}-Day Model
-            </div>
-            <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-              Vectors: Pre: {route.preBuffer || 0}d | Core: {route.coreSpan || 14}d | Post:{' '}
-              {route.postBuffer || 0}d
-            </div>
+          <div className="passport-meta-divider">•</div>
+          <div className="passport-dates-badge">
+            📅 {datesSummary}
+          </div>
+          <div className="passport-meta-divider">•</div>
+          <div className="passport-pax-badge">
+            👤 {route.pax} PAX ({cabStr})
           </div>
         </div>
 
-        {/* Observation Note Banner */}
-        {route.latestNote && (
-          <div
-            className="itinerary-note-banner"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '6px 10px',
-              background: 'var(--bg-input)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius)',
-              fontSize: '11px',
-              color: 'var(--text-main)',
-              lineHeight: 1.3,
-            }}
-          >
-            <span style={{ fontSize: '14px' }}>📝</span>
-            <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              <strong style={{ color: 'var(--accent)' }}>LATEST OBSERVATION:</strong> {route.latestNote}
-            </div>
-          </div>
-        )}
+        {/* Right: Integrated Actions Cluster */}
+        <div className="passport-actions-cluster">
+          {onOpenFlightSpecs && (
+            <button
+              type="button"
+              className="secondary-btn btn-passport-action"
+              id="ui-btn-flight-specs"
+              onClick={onOpenFlightSpecs}
+              title="Inspect Complete Flight Specifications & Manifest (Baggage, Stops, Times)"
+            >
+              <span>🐻 Poohs</span>
+            </button>
+          )}
 
-        {/* Trip Notes Banner if saved */}
-        {route.notes && (
-          <div
-            className="itinerary-trip-notes"
-            style={{
-              fontSize: '11px',
-              color: 'var(--text-muted)',
-              background: 'var(--bg-input)',
-              padding: '5px 10px',
-              borderRadius: 'var(--radius)',
-              borderLeft: '3px solid var(--accent)',
-            }}
-          >
-            📌 <strong>TRIP NOTES:</strong> {route.notes}
-          </div>
-        )}
+          {onOpenManualTrueUp && (
+            <button
+              type="button"
+              className="secondary-btn btn-passport-action"
+              id="ui-btn-manual-spot"
+              onClick={onOpenManualTrueUp}
+              title="Manual True-Up / Spot (0 API Calls)"
+            >
+              <span>✍️ True-Up / Spot</span>
+            </button>
+          )}
+
+          {onTriggerLivePull && (
+            <button
+              type="button"
+              className="secondary-btn btn-passport-action btn-pull-live"
+              id="ui-btn-pull-live-fare"
+              onClick={onTriggerLivePull}
+              title="Pull Live Market Fare & Archive to Scrooge Grotto Cloud Training Vault"
+            >
+              <span>⚡ Pull Live Fare</span>
+            </button>
+          )}
+
+          {onOpenFlightHistory && (
+            <button
+              type="button"
+              className="secondary-btn btn-passport-action"
+              id="ui-btn-flight-history"
+              onClick={onOpenFlightHistory}
+              title="Flight Number & Codeshare History Log"
+            >
+              <span>📋 F# Log</span>
+              {flightHistoryCount > 0 && (
+                <span className="passport-log-count-badge">
+                  {flightHistoryCount}
+                </span>
+              )}
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Observation Note Banner (Appears underneath when active) */}
+      {route.latestNote && (
+        <div className="itinerary-note-banner" style={{ marginTop: '6px' }}>
+          <span style={{ fontSize: '13px' }}>📝</span>
+          <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <strong style={{ color: 'var(--accent)' }}>LATEST OBSERVATION:</strong> {route.latestNote}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

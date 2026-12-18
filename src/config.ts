@@ -1,8 +1,8 @@
-import { Airport, AirlineItem, ThemeId } from './types';
+import { Airport, AirlineItem, ThemeId, ToastStyleDefinition } from './types';
 
 export const APP_CONFIG = {
-  APP_TITLE: "✨ Faretasmic!!!!!",
-  APP_VERSION: "v1",
+  APP_TITLE: "✨ FARETASMIC!",
+  APP_VERSION: "v5",
   FIREBASE: {
     apiKey: "AIzaSyDtUAQVNKqQQ-nIVPIzHZuW7gUjg1j7C_c",
     authDomain: "faretasmic.firebaseapp.com",
@@ -40,16 +40,54 @@ export const APP_CONFIG = {
   TOOLTIP_BTN_THEME: "Theme"
 };
 
-export const THEMES_LIST: { id: ThemeId | 'random'; label: string; isRandom?: boolean }[] = [
-  { id: 'random', label: '🎲 Random', isRandom: true },
-  { id: 'fantasmic-sorcerer', label: '✨ Fantasmic Sorcerer' },
-  { id: 'tomorrowland-tron', label: '🌐 Tomorrowland TRON' },
-  { id: 'haunted-mansion', label: '🔮 Haunted Mansion' },
-  { id: 'forbidden-mountain', label: '🏔️ Forbidden Mountain' },
-  { id: 'main-street-sunshine', label: '☀️ Main Street Sunshine' },
-  { id: 'cinderella-castle', label: '🏰 Cinderella Castle' },
-  { id: 'neverland-skies', label: '✨ Neverland Skies' },
-  { id: 'epcot-spaceship-earth', label: '🌐 Epcot Spaceship Earth' }
+export interface ThemeConfigItem {
+  id: ThemeId | 'random';
+  label: string;
+  isRandom?: boolean;
+  category?: 'dark' | 'light';
+}
+
+export const THEMES_LIST: ThemeConfigItem[] = [
+  { id: 'random', label: '🎲 Random Theme', isRandom: true },
+  // Dark Themes (Alphabetical A-Z)
+  { id: 'fantasmic-sorcerer', label: '✨ Fantasmic Sorcerer', category: 'dark' },
+  { id: 'forbidden-mountain', label: '🏔️ Forbidden Mountain', category: 'dark' },
+  { id: 'haunted-mansion', label: '🔮 Haunted Mansion', category: 'dark' },
+  { id: 'maleficent-domain', label: '🐉 Maleficent\'s Domain', category: 'dark' },
+  { id: 'tomorrowland-tron', label: '🌐 Tomorrowland TRON', category: 'dark' },
+  // Light Themes (Alphabetical A-Z)
+  { id: 'cinderella-castle', label: '🏰 Cinderella Castle', category: 'light' },
+  { id: 'epcot-spaceship-earth', label: '🌐 Epcot Spaceship Earth', category: 'light' },
+  { id: 'main-street-sunshine', label: '☀️ Main Street Sunshine', category: 'light' },
+  { id: 'neverland-skies', label: '✨ Neverland Skies', category: 'light' },
+  { id: 'pixie-hollow-spring', label: '🧚 Pixie Hollow Spring', category: 'light' },
+];
+
+export const TOAST_STYLES_LIST: ToastStyleDefinition[] = [
+  {
+    id: 'pixie-dust',
+    label: 'Pixie Dust',
+    emoji: '✨',
+    description: 'Golden shimmer drift with twinkling starbursts',
+  },
+  {
+    id: 'bippity-boppity',
+    label: 'Bippity Boppity Boo',
+    emoji: '🪄',
+    description: 'Fairy godmother wand swoop with celestial aura',
+  },
+  {
+    id: 'space-mountain',
+    label: 'Space Mountain',
+    emoji: '🚀',
+    description: 'Supersonic warp rush with hyperdrive cyan pulse',
+  },
+  {
+    id: 'genie-lamp',
+    label: 'Genie Lamp Wonder',
+    emoji: '🧞',
+    description: 'Mystic cosmic curl and iridescent cobalt flame',
+  },
 ];
 
 export const AIRPORT_DICTIONARY: Airport[] = [

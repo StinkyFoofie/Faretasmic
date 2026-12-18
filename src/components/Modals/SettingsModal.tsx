@@ -7,7 +7,7 @@ interface SettingsModalProps {
   maxFetches: number;
   isShieldEnabled: boolean;
   lockThreshold: number;
-  onSave: (threshold: number, shieldEnabled: boolean) => void;
+  onSave: (threshold: number, shieldEnabled: boolean, syncedFetches?: number) => void;
   onOpenOverride: () => void;
   onClose: () => void;
 }
@@ -24,27 +24,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [shieldEnabled, setShieldEnabled] = useState(initialShieldEnabled);
   const [threshold, setThreshold] = useState(initialLockThreshold);
+  const [fetchesInput, setFetchesInput] = useState(currentFetches);
   const [isHolidaysModalOpen, setIsHolidaysModalOpen] = useState(false);
 
   useEffect(() => {
     setShieldEnabled(initialShieldEnabled);
     setThreshold(initialLockThreshold);
-  }, [initialShieldEnabled, initialLockThreshold, isOpen]);
+    setFetchesInput(currentFetches);
+  }, [initialShieldEnabled, initialLockThreshold, currentFetches, isOpen]);
 
   if (!isOpen) return null;
 
-  const rem = maxFetches - currentFetches;
+  // Dynamic active month window label
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString('en-US', {
+    month: 'short',
+    day: '2-digit',
+  });
+  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0).toLocaleDateString('en-US', {
+    month: 'short',
+    day: '2-digit',
+    year: 'numeric',
+  });
+
+  const clampedFetches = Math.min(maxFetches, Math.max(0, fetchesInput || 0));
+  const rem = Math.max(0, maxFetches - clampedFetches);
+  const shieldPct = maxFetches > 0 ? Number(((threshold / maxFetches) * 100).toFixed(1)) : 0;
+
   let statusText = `🟢 SHIELDS AT THE READY (${rem} calls remaining)`;
   let statusColor = 'var(--success)';
 
   if (!shieldEnabled) {
     statusText = '🔴 SHIELDS DOWN (Shield Disabled)';
     statusColor = 'var(--danger)';
-  } else if (currentFetches >= threshold) {
-    statusText = '🔴 SHIELDS BLOCKING (0 calls remaining)';
+  } else if (clampedFetches >= threshold) {
+    statusText = '🔴 SHIELDS BLOCKING (Threshold reached)';
     statusColor = 'var(--danger)';
-  } else if ((currentFetches / maxFetches) * 100 > 80) {
-    statusText = `🟡 WARNING (${rem} calls remaining)`;
+  } else if (clampedFetches >= threshold - maxFetches * 0.1) {
+    statusText = `🟡 SHIELDS WEAKENING (${rem} calls remaining)`;
     statusColor = 'var(--warning)';
   }
 
@@ -78,34 +95,63 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span style={{ color: 'var(--text-muted)', fontWeight: 'normal' }}>
                   Current Window:
                 </span>{' '}
-                Oct 01 - Oct 31, 2026
+                {monthStart} - {monthEnd}
               </div>
+
+              {/* Token Counter Calibration (Sync with ignav.com dashboard) */}
               <div
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '10px',
-                  marginTop: '5px',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                  marginTop: '10px',
                 }}
               >
-                <div style={{ fontSize: '14px', color: 'var(--text-main)', fontWeight: 'bold' }}>
-                  <span style={{ color: 'var(--text-muted)', fontWeight: 'normal' }}>
-                    Ignav Fetches:
-                  </span>{' '}
-                  <span id="ui-settings-fetch-count">{currentFetches}</span> / {maxFetches}
-                </div>
+                <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                  Sync Used Calls:
+                </span>
+                <input
+                  type="number"
+                  className="form-control"
+                  id="input-sync-used-calls"
+                  min={0}
+                  max={maxFetches}
+                  value={fetchesInput}
+                  onChange={(e) => {
+                    const parsed = parseInt(e.target.value, 10);
+                    setFetchesInput(isNaN(parsed) ? 0 : Math.min(maxFetches, Math.max(0, parsed)));
+                  }}
+                  style={{ maxWidth: '82px', textAlign: 'center', padding: '4px 6px', height: '32px' }}
+                />
+                <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                  / {maxFetches}
+                </span>
                 <button
+                  type="button"
+                  className="secondary-btn"
+                  style={{ padding: '4px 8px', fontSize: '11px' }}
+                  onClick={() => setFetchesInput(0)}
+                  title="Reset counter to 0 to match a fresh Ignav balance"
+                >
+                  RESET 0
+                </button>
+                <button
+                  type="button"
                   className="secondary-btn"
                   style={{ padding: '4px 8px', fontSize: '11px' }}
                   onClick={onOpenOverride}
                 >
-                  EDIT
+                  QUICK EDIT
                 </button>
+              </div>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '5px' }}>
+                Ignav bills HTTP 200 live calls without quota headers—calibrate here to match your ignav.com dashboard.
               </div>
 
               <div
                 style={{
-                  marginTop: '15px',
+                  marginTop: '14px',
                   padding: '10px',
                   background: 'var(--bg-input)',
                   border: '1px solid var(--border)',
@@ -183,7 +229,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   marginTop: '4px',
                 }}
               >
-                Safety tripwire: Automatically halts scheduled fetches when the threshold is hit.
+                Safety tripwire: Automatically halts live Ignav calls when the threshold is hit.
               </div>
               <div
                 className="form-row"
@@ -196,11 +242,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   min="1"
                   max="9999"
                   value={threshold}
-                  onChange={(e) => setThreshold(parseInt(e.target.value) || 0)}
+                  onChange={(e) => setThreshold(parseInt(e.target.value, 10) || 0)}
                   style={{ maxWidth: '90px', textAlign: 'center' }}
                 />
                 <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                  Calls Threshold
+                  Calls Threshold ({shieldPct}%)
                 </span>
               </div>
               <div
@@ -250,7 +296,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
           <button
             className="primary-btn"
-            onClick={() => onSave(threshold, shieldEnabled)}
+            onClick={() => onSave(threshold, shieldEnabled, clampedFetches)}
           >
             SAVE
           </button>

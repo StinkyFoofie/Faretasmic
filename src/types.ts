@@ -13,7 +13,22 @@ export type ThemeId =
   | 'main-street-sunshine'
   | 'cinderella-castle'
   | 'neverland-skies'
-  | 'epcot-spaceship-earth';
+  | 'epcot-spaceship-earth'
+  | 'maleficent-domain'
+  | 'pixie-hollow-spring';
+
+export type ToastStyle =
+  | 'pixie-dust'
+  | 'bippity-boppity'
+  | 'space-mountain'
+  | 'genie-lamp';
+
+export interface ToastStyleDefinition {
+  id: ToastStyle;
+  label: string;
+  emoji: string;
+  description: string;
+}
 
 export interface Airport {
   iata: string;
@@ -26,6 +41,47 @@ export interface AirlineItem {
   name: string;
 }
 
+export interface OfferSummary {
+  rank: number;
+  ignavId: string;
+  amount: number;
+  currency: CurrencyType;
+  carrierCode: string;
+  flightNumber: string;
+  operatingCarrier: string;
+  stops: number;
+  durationMinutes: number;
+  departureTimeLocal: string;
+  returnCarrier?: string;
+  returnStops?: number;
+  returnDurationMinutes?: number;
+  hasMixedCarriers: boolean;
+}
+
+export interface MarketStats {
+  offerCount: number;
+  minFare: number;
+  medianFare: number;
+  maxFare: number;
+  nonstopMinFare?: number | null;
+  carriersObserved: string[];
+}
+
+export interface IgnavStatusInfo {
+  mode: 'live' | 'fixture';
+  configured: boolean;
+  cacheTtlSeconds: number;
+  activeCacheEntries: number;
+}
+
+export interface CacheCheckInfo {
+  hit: boolean;
+  mode: 'live' | 'fixture';
+  cachedAt?: string;
+  ageSeconds?: number;
+  expiresInSeconds?: number;
+}
+
 export interface VerifiedSpot {
   dayIndex: number;
   price: number;
@@ -33,6 +89,7 @@ export interface VerifiedSpot {
   carrier?: string;
   note?: string;
   leg?: 'outbound' | 'return' | 'both';
+  cabin?: CabinClass;
 }
 
 export interface HolidayEvent {
@@ -74,6 +131,20 @@ export interface Route {
   holidayDays?: (HolidayEvent | null)[] | { dayIndex: number; holiday: HolidayEvent }[];
   isTargetHitCelebrated?: boolean | Partial<Record<CabinClass, boolean>>;
   notes?: string;
+  archetypeLabel?: string;
+  // v9 Pre-IGDAV Readiness & Cloud Sync Enhancements
+  cabinAnchors?: Partial<Record<CabinClass, number>>;
+  latestTopOffers?: OfferSummary[];
+  latestMarketStats?: MarketStats;
+  latestPullAt?: string;
+  updatedAt?: string;
+  // v10 Full Ignav Parameter Support
+  children?: number;
+  infantsInSeat?: number;
+  infantsOnLap?: number;
+  checkedBags?: number;
+  excludedAirlines?: string[];
+  returnTimeOfDay?: TimeOfDay;
 }
 
 export interface ToastMessage {
@@ -81,4 +152,5 @@ export interface ToastMessage {
   text: string;
   collapsing?: boolean;
   isCelebration?: boolean;
+  style?: ToastStyle;
 }

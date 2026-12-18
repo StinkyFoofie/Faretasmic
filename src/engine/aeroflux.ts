@@ -314,28 +314,39 @@ export function generateAeroFluxTrajectory(
   };
 }
 
-// Generate realistic cabin-specific trajectory from an existing route
+// Generate deterministic cabin-specific trajectory honoring verified per-cabin live anchors
 export function generateCabinSpecificTrajectory(route: Route, targetCabin: CabinClass): number[] {
-  if (route.cabin === targetCabin) {
-    return route.dataPoints;
-  }
-
-  const basePrice = calculateBaseRoutePrice(route.origin, route.dest, route.currency);
   const cabinMultipliers: Record<CabinClass, number> = {
     economy: 1.0,
     premium: 1.65,
     business: 3.2,
     first: 4.8,
   };
-  const cabinFactor = cabinMultipliers[targetCabin] || 1.0;
-  const carryOnBuffer = route.excludeBasicEconomy ? 1.12 : 1.0;
+
+  const verifiedAnchor = route.cabinAnchors?.[targetCabin];
+
+  if (route.cabin === targetCabin) {
+    if (verifiedAnchor !== undefined && verifiedAnchor > 0 && route.dataPoints.length > 0) {
+      const updated = [...route.dataPoints];
+      updated[0] = Math.round(verifiedAnchor);
+      return updated;
+    }
+    return route.dataPoints;
+  }
+
+  // Deterministic economy baseline derived from the route's own configured baseline (no Math.random jitter)
+  const routeCabinFactor = cabinMultipliers[route.cabin || 'economy'] || 1.0;
+  const routeDay0 = route.dataPoints?.[0] || route.currentPrice || 300;
+  const inferredEconomyBase = Math.max(85, routeDay0 / routeCabinFactor);
+  const targetFactor = cabinMultipliers[targetCabin] || 1.0;
+  const carryOnBuffer = route.excludeBasicEconomy && targetCabin === 'economy' ? 1.12 : 1.0;
 
   const startDate = route.depDate ? new Date(route.depDate) : new Date();
   if (isNaN(startDate.getTime())) {
     startDate.setTime(Date.now() + 25 * 86400000);
   }
 
-  const points: number[] = [];
+  const rawPoints: number[] = [];
   for (let i = 0; i < route.horizon; i++) {
     const targetDate = new Date(startDate);
     targetDate.setDate(targetDate.getDate() + i);
@@ -401,8 +412,8 @@ export function generateCabinSpecificTrajectory(route: Route, targetCabin: Cabin
 
     const microFlux = Math.sin(i * 0.75) * 12 + Math.cos(i * 1.2) * 8;
     const rawDayPrice =
-      basePrice *
-        cabinFactor *
+      inferredEconomyBase *
+        targetFactor *
         carryOnBuffer *
         dowFactor *
         advanceCurve *
@@ -410,10 +421,18 @@ export function generateCabinSpecificTrajectory(route: Route, targetCabin: Cabin
       microFlux +
       stepNoise;
 
-    points.push(Math.round(Math.max(75, rawDayPrice)));
+    rawPoints.push(Math.round(Math.max(75, rawDayPrice)));
   }
 
-  return points;
+  // If this cabin has a live/verified anchor, pin day 0 exact-to-the-dollar and scale the curve smoothly around it
+  if (verifiedAnchor !== undefined && verifiedAnchor > 0 && rawPoints.length > 0) {
+    const scaleRatio = verifiedAnchor / Math.max(1, rawPoints[0]);
+    return rawPoints.map((pt, idx) =>
+      idx === 0 ? Math.round(verifiedAnchor) : Math.round(Math.max(75, pt * scaleRatio))
+    );
+  }
+
+  return rawPoints;
 }
 
 // Pre-configured "Seed" Route for instant dev/QA testing
@@ -486,4 +505,139 @@ export const SEED_ROUTE: Route = {
 };
 
 export const generateAeroCadabraTrajectory = generateAeroFluxTrajectory;
+
+export interface MarketArchetypeResult {
+  depDate: string;
+  retDate: string;
+  dataPoints: number[];
+  currentPrice: number;
+  holidayDays: (HolidayEvent | null)[];
+  marketEventDescription: string;
+  archetypeType: 'panic' | 'holiday' | 'sweet_spot' | 'corridor';
+  archetypeLabel: string;
+}
+
+function formatDateToYMD(d: Date): string {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function generateMarketArchetypeScenario(route: Route): MarketArchetypeResult {
+  const archetypes: ('panic' | 'holiday' | 'sweet_spot' | 'corridor')[] = [
+    'panic',
+    'holiday',
+    'sweet_spot',
+    'corridor',
+  ];
+  const chosen = archetypes[Math.floor(Math.random() * archetypes.length)];
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  let dep = new Date(today);
+  let archetypeLabel = '';
+  let marketEventDesc = '';
+
+  switch (chosen) {
+    case 'panic': {
+      // 2–4 days out: Last-minute distress walk-up
+      const daysAhead = Math.floor(Math.random() * 3) + 2;
+      dep.setDate(today.getDate() + daysAhead);
+      archetypeLabel = '🚨 Last-Minute Walk-Up Panic';
+      marketEventDesc = `Walk-Up Distress Window (${daysAhead}d out) • Peak Tariff Tier`;
+      break;
+    }
+    case 'holiday': {
+      // Christmas (Dec 22), Thanksgiving (Nov 24), or Summer Peak (Aug 8)
+      const thisYear = today.getFullYear();
+      const holidayCandidates = [
+        { month: 11, day: 22, name: 'Christmas Rush', emoji: '🎄', year: (today.getMonth() === 11 && today.getDate() > 22) ? thisYear + 1 : thisYear },
+        { month: 10, day: 24, name: 'Thanksgiving Peak', emoji: '🦃', year: (today.getMonth() > 10 || (today.getMonth() === 10 && today.getDate() > 24)) ? thisYear + 1 : thisYear },
+        { month: 7, day: 8, name: 'Summer High Peak', emoji: '☀️', year: (today.getMonth() > 7 || (today.getMonth() === 7 && today.getDate() > 8)) ? thisYear + 1 : thisYear },
+        { month: 0, day: 2, name: "New Year's Rush", emoji: '🎆', year: thisYear + 1 },
+      ];
+      const selected = holidayCandidates[Math.floor(Math.random() * holidayCandidates.length)];
+      dep = new Date(selected.year, selected.month, selected.day);
+      archetypeLabel = `🎄 Holiday Surge: ${selected.name}`;
+      marketEventDesc = `${selected.emoji} ${selected.name} Demand Surge`;
+      break;
+    }
+    case 'sweet_spot': {
+      // 50–70 days out, tuned to mid-week Tuesday/Wednesday
+      const daysAhead = Math.floor(Math.random() * 21) + 50;
+      dep.setDate(today.getDate() + daysAhead);
+      const dow = dep.getDay();
+      if (dow !== 2 && dow !== 3) {
+        dep.setDate(dep.getDate() + ((2 - dow + 7) % 7));
+      }
+      archetypeLabel = '💎 Off-Peak Sweet Spot';
+      const actualDays = Math.round((dep.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      marketEventDesc = `Optimal Booking Window (${actualDays}d out) • Mid-week Trough`;
+      break;
+    }
+    case 'corridor':
+    default: {
+      // 30–45 days out, seasonal equilibrium
+      const daysAhead = Math.floor(Math.random() * 16) + 30;
+      dep.setDate(today.getDate() + daysAhead);
+      archetypeLabel = '⚖️ Standard Corridor Drift';
+      marketEventDesc = `Seasonal Equilibrium (${daysAhead}d out)`;
+      break;
+    }
+  }
+
+  // Preserve trip duration if previously set, else default 7 days
+  let tripSpanDays = 7;
+  if (route.depDate && route.retDate) {
+    const oldDep = new Date(route.depDate);
+    const oldRet = new Date(route.retDate);
+    const diff = Math.round((oldRet.getTime() - oldDep.getTime()) / (1000 * 60 * 60 * 24));
+    if (diff > 0 && diff <= 30) tripSpanDays = diff;
+  }
+  const ret = new Date(dep);
+  ret.setDate(ret.getDate() + tripSpanDays);
+
+  const depStr = formatDateToYMD(dep);
+  const retStr = formatDateToYMD(ret);
+
+  // Generate trajectory with the newly established scenario dates
+  const sim = generateAeroFluxTrajectory(
+    {
+      origin: route.origin,
+      dest: route.dest,
+      horizon: route.horizon,
+      currency: route.currency,
+      cabin: route.cabin,
+      pax: route.pax,
+      depDate: depStr,
+      excludeBasicEconomy: route.excludeBasicEconomy,
+    },
+    {
+      volatilityEvent: chosen === 'panic' ? 'DEMAND_SURGE' : chosen === 'sweet_spot' ? 'PRICE_WAR' : undefined,
+    }
+  );
+
+  let adjustedPoints = [...sim.dataPoints];
+  if (chosen === 'panic') {
+    // Escalate fares for emergency distress walk-up
+    adjustedPoints = adjustedPoints.map((p, idx) => Math.round(p * (1.32 + (idx === 0 ? 0.22 : 0))));
+  } else if (chosen === 'sweet_spot') {
+    // Discounted leisure corridor
+    adjustedPoints = adjustedPoints.map((p) => Math.round(p * 0.78));
+  }
+
+  const currentPrice = adjustedPoints[0] || sim.currentPrice;
+
+  return {
+    depDate: depStr,
+    retDate: retStr,
+    dataPoints: adjustedPoints,
+    currentPrice,
+    holidayDays: sim.holidayDays,
+    marketEventDescription: marketEventDesc || sim.marketEventDescription || 'Dynamic Market Scenario',
+    archetypeType: chosen,
+    archetypeLabel,
+  };
+}
 

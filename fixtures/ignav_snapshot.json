@@ -1,0 +1,101 @@
+{
+  "origin": "SFO",
+  "destination": "JFK",
+  "departure_date": "2026-11-20",
+  "observed_at": "2026-11-05T10:00:00Z",
+  "itineraries": [
+    {
+      "ignav_id": "ign_itn_dl412_sfo_jfk_001",
+      "cabin_class": "economy",
+      "has_mixed_carriers": false,
+      "price": {
+        "amount": 248.00,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "Delta Air Lines",
+        "duration_minutes": 330,
+        "segments": [
+          {
+            "marketing_carrier_code": "DL",
+            "flight_number": "412",
+            "operating_carrier_name": "Delta Air Lines",
+            "departure_airport": "SFO",
+            "departure_time_local": "2026-11-20T08:15:00",
+            "departure_timezone": "America/Los_Angeles",
+            "departure_time_utc": "2026-11-20T16:15:00Z",
+            "arrival_airport": "JFK",
+            "arrival_time_local": "2026-11-20T16:45:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2026-11-20T21:45:00Z",
+            "duration_minutes": 330,
+            "aircraft": "Boeing 767-400"
+          }
+        ]
+      }
+    },
+    {
+      "ignav_id": "ign_itn_ua880_sfo_jfk_002",
+      "cabin_class": "economy",
+      "has_mixed_carriers": false,
+      "price": {
+        "amount": 264.00,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "United Airlines",
+        "duration_minutes": 335,
+        "segments": [
+          {
+            "marketing_carrier_code": "UA",
+            "flight_number": "880",
+            "operating_carrier_name": "United Airlines",
+            "departure_airport": "SFO",
+            "departure_time_local": "2026-11-20T10:30:00",
+            "departure_timezone": "America/Los_Angeles",
+            "departure_time_utc": "2026-11-20T18:30:00Z",
+            "arrival_airport": "JFK",
+            "arrival_time_local": "2026-11-20T19:05:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2026-11-21T00:05:00Z",
+            "duration_minutes": 335,
+            "aircraft": "Boeing 777-200"
+          }
+        ]
+      }
+    },
+    {
+      "ignav_id": "ign_itn_b6214_sfo_jfk_003",
+      "cabin_class": "economy",
+      "has_mixed_carriers": false,
+      "price": {
+        "amount": 279.00,
+        "currency": "USD",
+        "status": "verified"
+      },
+      "outbound": {
+        "carrier": "JetBlue Airways",
+        "duration_minutes": 340,
+        "segments": [
+          {
+            "marketing_carrier_code": "B6",
+            "flight_number": "214",
+            "operating_carrier_name": "JetBlue Airways",
+            "departure_airport": "SFO",
+            "departure_time_local": "2026-11-20T13:45:00",
+            "departure_timezone": "America/Los_Angeles",
+            "departure_time_utc": "2026-11-20T21:45:00Z",
+            "arrival_airport": "JFK",
+            "arrival_time_local": "2026-11-20T22:25:00",
+            "arrival_timezone": "America/New_York",
+            "arrival_time_utc": "2026-11-21T03:25:00Z",
+            "duration_minutes": 340,
+            "aircraft": "Airbus A321neo"
+          }
+        ]
+      }
+    }
+  ]
+}
