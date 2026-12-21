@@ -1,4 +1,4 @@
-import { CabinClass, CurrencyType, OfferSummary, Route } from '../types';
+import { CabinClass, CurrencyType, DataProvider, OfferSummary, Route } from '../types';
 import { MarketObservation } from '../services/marketVault';
 
 export interface VaultFilterOptions {
@@ -6,8 +6,11 @@ export interface VaultFilterOptions {
   origin?: string;
   dest?: string;
   depDate?: string;
+  poohtraxId?: string;
+  agentRouteId?: string;
   cabin?: CabinClass | 'all';
   currency?: CurrencyType | 'all';
+  provider?: DataProvider | 'all';
   includeSandbox?: boolean; // default false (Live Only)
   dedupeCached?: boolean;   // default true (Proposal 3)
 }
@@ -30,6 +33,7 @@ export interface TrendPoint {
   operatingCarrier: string;
   offerCount: number;
   mode: 'live' | 'fixture';
+  provider: DataProvider;
   cached: boolean;
   flashDealGapDollars: number | null;
   flashDealGapPct: number | null;
@@ -91,6 +95,9 @@ export interface VaultSummaryKpis {
   avgNonstopPremium: number | null;
   totalOffersAnalyzed: number;
   currency: CurrencyType;
+  typicalLowUsd: number | null;
+  typicalHighUsd: number | null;
+  latestPriceLevel: string | null;
 }
 
 export interface BrunophesyGrounding {
@@ -115,6 +122,10 @@ export interface BrunophesyGrounding {
   biasLabel: string | null;
   latestObservedAt: string | null;
   nonstopPremiumDollars: number | null;
+  typicalLowUsd?: number | null;
+  typicalHighUsd?: number | null;
+  priceLevel?: string | null;
+  googleFlightInsight?: string | null;
 }
 
 export function getObservationTimestampMs(obs: MarketObservation): number {
@@ -212,8 +223,11 @@ export function filterVaultObservations(
     origin,
     dest,
     depDate,
+    poohtraxId,
+    agentRouteId,
     cabin = 'all',
     currency = 'all',
+    provider = 'all',
     includeSandbox = false,
     dedupeCached = true,
   } = options;
@@ -231,10 +245,18 @@ export function filterVaultObservations(
       }
     }
 
+    if (poohtraxId && obs.poohtraxId) {
+      if (obs.poohtraxId !== poohtraxId) return false;
+    } else if (agentRouteId && obs.agentRouteId && obs.agentRouteId !== agentRouteId) {
+      return false;
+    }
     if (origin && (obs.origin || '').toUpperCase() !== origin.toUpperCase()) return false;
     if (dest && (obs.dest || '').toUpperCase() !== dest.toUpperCase()) return false;
-    if (depDate && obs.depDate !== depDate) return false;
+    if (depDate && !poohtraxId && !agentRouteId && obs.depDate !== depDate) return false;
     if (cabin && cabin !== 'all' && obs.cabin !== cabin) return false;
+
+    const obsProvider: DataProvider = obs.provider || 'ignav';
+    if (provider && provider !== 'all' && obsProvider !== provider) return false;
 
     const obsCurr: CurrencyType = obs.currency === 'CAD' ? 'CAD' : 'USD';
     if (currency && currency !== 'all' && obsCurr !== currency) return false;
@@ -412,6 +434,7 @@ export function computeTrendSeries(
       operatingCarrier: obs.operatingCarrier || obs.carrierCode || 'Carrier',
       offerCount: Number(obs.marketStats?.offerCount || obs.topOffers?.length || 1),
       mode: obs.mode === 'live' ? 'live' : 'fixture',
+      provider: obs.provider || 'ignav',
       cached: Boolean(obs.cached),
       flashDealGapDollars: bucket.gapDollars,
       flashDealGapPct: bucket.gapPct,
@@ -625,6 +648,9 @@ export function computeVaultSummaryKpis(
       avgNonstopPremium: null,
       totalOffersAnalyzed: 0,
       currency: fallbackCurrency,
+      typicalLowUsd: null,
+      typicalHighUsd: null,
+      latestPriceLevel: null,
     };
   }
 
@@ -656,6 +682,13 @@ export function computeVaultSummaryKpis(
       : null;
 
   const firstCurr: CurrencyType = observations[0]?.currency === 'CAD' ? 'CAD' : 'USD';
+  const sortedNewest = [...observations].sort(
+    (a, b) => getObservationTimestampMs(b) - getObservationTimestampMs(a)
+  );
+  const withTypical = sortedNewest.find(
+    (o) => typeof o.typicalLowUsd === 'number' && typeof o.typicalHighUsd === 'number'
+  );
+  const withLevel = sortedNewest.find((o) => Boolean(o.priceLevel));
 
   return {
     sampleCount: observations.length,
@@ -666,6 +699,9 @@ export function computeVaultSummaryKpis(
     avgNonstopPremium,
     totalOffersAnalyzed: totalOffers,
     currency: firstCurr,
+    typicalLowUsd: withTypical?.typicalLowUsd ?? null,
+    typicalHighUsd: withTypical?.typicalHighUsd ?? null,
+    latestPriceLevel: withLevel?.priceLevel ?? null,
   };
 }
 
@@ -685,7 +721,9 @@ export function computeBrunophesyGrounding(
   const liveTripObs = filterVaultObservations(allObservations || [], {
     origin: route.origin,
     dest: route.dest,
-    depDate: route.depDate || undefined,
+    depDate: route.poohtraxId || route.agentRouteId ? undefined : route.depDate || undefined,
+    poohtraxId: route.poohtraxId || undefined,
+    agentRouteId: route.agentRouteId || undefined,
     cabin: activeCabin,
     currency: route.currency,
     includeSandbox: false, // STRICTLY LIVE ONLY
@@ -695,6 +733,12 @@ export function computeBrunophesyGrounding(
   const liveSampleCount = liveTripObs.length;
   const accuracy = computeOracleAccuracy(liveTripObs);
   const bucket = computeBucketDepth(liveTripObs);
+
+  const latestObs = liveSampleCount > 0 ? liveTripObs[liveSampleCount - 1] : null;
+  const typicalLowUsd = latestObs?.typicalLowUsd ?? null;
+  const typicalHighUsd = latestObs?.typicalHighUsd ?? null;
+  const priceLevel = latestObs?.priceLevel ?? null;
+  const googleFlightInsight = latestObs?.googleFlightInsight ?? null;
 
   const ungrounded: BrunophesyGrounding = {
     isGrounded: false,
@@ -725,8 +769,12 @@ export function computeBrunophesyGrounding(
     mae: accuracy?.mae ?? null,
     signedBias: accuracy?.signedBias ?? null,
     biasLabel: accuracy?.biasLabel ?? null,
-    latestObservedAt: liveSampleCount > 0 ? liveTripObs[liveSampleCount - 1].observedAt : null,
+    latestObservedAt: latestObs?.observedAt ?? null,
     nonstopPremiumDollars: bucket?.nonstopPremiumDollars ?? null,
+    typicalLowUsd,
+    typicalHighUsd,
+    priceLevel,
+    googleFlightInsight,
   };
 
   if (liveSampleCount < 3) {
@@ -742,10 +790,16 @@ export function computeBrunophesyGrounding(
   const obsMedian = computeMedian(fares);
   const obsMax = Math.max(...fares);
 
-  // Guard observed floor/ceiling with modest padding so gauge needle stays readable even on tight clusters
-  const empLow = Math.floor(obsMin * 0.96);
+  // Guard observed floor/ceiling with modest padding (respecting Google Flights typical range if available)
+  const empLow =
+    typicalLowUsd && typicalLowUsd > 0
+      ? Math.round(Math.min(obsMin * 0.96, typicalLowUsd))
+      : Math.floor(obsMin * 0.96);
   const empMid = Math.round(obsMedian);
-  const empHigh = Math.ceil(Math.max(obsMax * 1.06, empMid + 20));
+  const empHigh =
+    typicalHighUsd && typicalHighUsd > empMid
+      ? Math.round(Math.max(obsMax * 1.06, typicalHighUsd))
+      : Math.ceil(Math.max(obsMax * 1.06, empMid + 20));
 
   const blendedLow = Math.round(modelBounds.cLow * modelWeight + empLow * blendWeight);
   const blendedMid = Math.round(modelBounds.cMid * modelWeight + empMid * blendWeight);
@@ -754,7 +808,6 @@ export function computeBrunophesyGrounding(
     Math.round(modelBounds.cHigh * modelWeight + empHigh * blendWeight)
   );
 
-  // Empirical price velocity: compare latest observed fare against earliest in recent window (up to last 5 pulls)
   const recentWindow = liveTripObs.slice(-5);
   const firstRecent = recentWindow[0].observedLowestFare;
   const latestRecent = recentWindow[recentWindow.length - 1].observedLowestFare;
@@ -790,7 +843,11 @@ export function computeBrunophesyGrounding(
     mae: accuracy?.mae ?? null,
     signedBias: accuracy?.signedBias ?? null,
     biasLabel: accuracy?.biasLabel ?? null,
-    latestObservedAt: liveTripObs[liveSampleCount - 1].observedAt,
+    latestObservedAt: latestObs?.observedAt ?? null,
     nonstopPremiumDollars: bucket?.nonstopPremiumDollars ?? null,
+    typicalLowUsd,
+    typicalHighUsd,
+    priceLevel,
+    googleFlightInsight,
   };
 }

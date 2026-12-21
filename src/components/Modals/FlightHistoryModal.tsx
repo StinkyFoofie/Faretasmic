@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Route, CabinClass, CurrencyType } from '../../types';
+import { Route, CabinClass, CurrencyType, DataProvider } from '../../types';
 import {
   MarketObservation,
   getCloudMarketObservations,
@@ -23,6 +23,7 @@ interface FlightHistoryModalProps {
   initialTab?: 'audit' | 'vault';
   vaultObservations?: MarketObservation[];
   onRefreshVault?: () => Promise<void> | void;
+  onOpenArchiveReconcile?: () => void;
   onClose: () => void;
 }
 
@@ -56,6 +57,7 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
   initialTab = 'audit',
   vaultObservations,
   onRefreshVault,
+  onOpenArchiveReconcile,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<'audit' | 'vault'>(initialTab);
@@ -65,6 +67,7 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
   // Analytics Filters
   const [corridorFilter, setCorridorFilter] = useState<string>('all');
   const [cabinFilter, setCabinFilter] = useState<CabinClass | 'all'>('all');
+  const [providerFilter, setProviderFilter] = useState<DataProvider | 'all'>('all');
   const [currencyFilter, setCurrencyFilter] = useState<CurrencyType>('USD');
   const [includeSandbox, setIncludeSandbox] = useState<boolean>(false);
   const [xAxisMode, setXAxisMode] = useState<'date' | 'dday'>('date');
@@ -120,11 +123,12 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
       filterVaultObservations(rawObservations, {
         corridor: corridorFilter,
         cabin: cabinFilter,
+        provider: providerFilter,
         currency: 'all',
         includeSandbox,
         dedupeCached: true,
       }),
-    [rawObservations, corridorFilter, cabinFilter, includeSandbox]
+    [rawObservations, corridorFilter, cabinFilter, providerFilter, includeSandbox]
   );
 
   const availableCurrencies = useMemo(
@@ -148,11 +152,12 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
       filterVaultObservations(rawObservations, {
         corridor: corridorFilter,
         cabin: cabinFilter,
+        provider: providerFilter,
         currency: effectiveCurrency,
         includeSandbox,
         dedupeCached: true,
       }),
-    [rawObservations, corridorFilter, cabinFilter, effectiveCurrency, includeSandbox]
+    [rawObservations, corridorFilter, cabinFilter, providerFilter, effectiveCurrency, includeSandbox]
   );
 
   // Check if sandbox data exists when Live Only returns 0
@@ -161,11 +166,12 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
     return filterVaultObservations(rawObservations, {
       corridor: corridorFilter,
       cabin: cabinFilter,
+      provider: providerFilter,
       currency: 'all',
       includeSandbox: true,
       dedupeCached: true,
     }).length;
-  }, [rawObservations, corridorFilter, cabinFilter, includeSandbox]);
+  }, [rawObservations, corridorFilter, cabinFilter, providerFilter, includeSandbox]);
 
   const kpis = useMemo(
     () => computeVaultSummaryKpis(filteredObservations, effectiveCurrency),
@@ -382,7 +388,21 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
             </div>
 
             {activeTab === 'vault' && (
-              <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                {onOpenArchiveReconcile && (
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={() => {
+                      onClose();
+                      onOpenArchiveReconcile();
+                    }}
+                    style={{ fontSize: '11px', padding: '5px 10px', fontWeight: 700 }}
+                    title="Run additive archive audit against Scrooge Grotto Google Sheet"
+                  >
+                    🔍 Reconcile Sheet
+                  </button>
+                )}
                 <button
                   type="button"
                   className="secondary-btn"
@@ -555,7 +575,7 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                     value={cabinFilter}
                     onChange={(e) => setCabinFilter(e.target.value as CabinClass | 'all')}
                     className="form-control"
-                    style={{ width: 'auto', minWidth: '125px', height: '30px', fontSize: '11.5px', padding: '0 8px' }}
+                    style={{ width: 'auto', minWidth: '120px', height: '30px', fontSize: '11.5px', padding: '0 8px' }}
                   >
                     <option value="all">💺 All Cabins</option>
                     {(Object.keys(CABIN_LABELS) as CabinClass[]).map((c) => (
@@ -563,6 +583,21 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                         {CABIN_LABELS[c]}
                       </option>
                     ))}
+                  </select>
+
+                  {/* v6 Provider Filter */}
+                  <select
+                    id="select-vault-provider"
+                    value={providerFilter}
+                    onChange={(e) => setProviderFilter(e.target.value as DataProvider | 'all')}
+                    className="form-control"
+                    style={{ width: 'auto', minWidth: '125px', height: '30px', fontSize: '11.5px', padding: '0 8px' }}
+                  >
+                    <option value="all">🔌 All Sources</option>
+                    <option value="g_agent">🤖 G-Agent</option>
+                    <option value="serpapi">🔎 SerpApi</option>
+                    <option value="scrappa">🕷️ Scrappa</option>
+                    <option value="ignav">⚡ Ignav</option>
                   </select>
 
                   {/* Proposal 2: Currency Selector (Shown whenever mixed USD & CAD exist so averages never blend!) */}
@@ -701,7 +736,11 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                         ${kpis.medianFare?.toFixed(0)}
                       </div>
                       <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                        {kpis.liveCount} live{kpis.sandboxCount > 0 ? ` • ${kpis.sandboxCount} sandbox` : ''}
+                        {kpis.typicalLowUsd && kpis.typicalHighUsd
+                          ? `Google Typical $${Math.round(kpis.typicalLowUsd)}–$${Math.round(kpis.typicalHighUsd)}${
+                              kpis.latestPriceLevel ? ` (${kpis.latestPriceLevel})` : ''
+                            }`
+                          : `${kpis.liveCount} live${kpis.sandboxCount > 0 ? ` • ${kpis.sandboxCount} sandbox` : ''}`}
                       </div>
                     </div>
 
@@ -1285,9 +1324,26 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                                   })}
                                 </td>
                                 <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
-                                  <strong>
-                                    {obs.origin} ➔ {obs.dest}
-                                  </strong>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                    <strong>
+                                      {obs.origin} ➔ {obs.dest}
+                                    </strong>
+                                    {obs.poohtraxId && (
+                                      <span
+                                        style={{
+                                          fontSize: '9px',
+                                          fontWeight: 800,
+                                          fontFamily: 'monospace',
+                                          padding: '1px 4px',
+                                          borderRadius: '4px',
+                                          background: 'rgba(16, 185, 129, 0.14)',
+                                          color: 'var(--success)',
+                                        }}
+                                      >
+                                        {obs.poohtraxId}
+                                      </span>
+                                    )}
+                                  </div>
                                   <div style={{ fontSize: '9.5px', color: 'var(--text-muted)' }}>
                                     {obs.depDate} (D-{obs.daysToDeparture})
                                   </div>
@@ -1328,18 +1384,47 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                                     : '—'}
                                 </td>
                                 <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
-                                  <span
-                                    style={{
-                                      fontSize: '9px',
-                                      padding: '1px 5px',
-                                      borderRadius: '8px',
-                                      fontWeight: 'bold',
-                                      background: obs.mode === 'live' ? 'var(--success)' : 'var(--bg-badge)',
-                                      color: obs.mode === 'live' ? '#ffffff' : 'var(--text-badge)',
-                                    }}
-                                  >
-                                    {obs.mode === 'live' ? '⚡ LIVE' : '🧪 SANDBOX'}
-                                  </span>
+                                  {(() => {
+                                    const prov = obs.provider || 'ignav';
+                                    const badgeLabel =
+                                      obs.mode !== 'live'
+                                        ? `🧪 ${prov.toUpperCase()}`
+                                        : prov === 'g_agent'
+                                          ? '🤖 G-AGENT'
+                                          : prov === 'serpapi'
+                                            ? '🔎 SERPAPI'
+                                            : prov === 'scrappa'
+                                              ? '🕷️ SCRAPPA'
+                                              : '⚡ IGNAV';
+                                    const badgeBg =
+                                      obs.mode !== 'live'
+                                        ? 'var(--bg-badge)'
+                                        : prov === 'g_agent'
+                                          ? 'var(--success)'
+                                          : prov === 'serpapi' || prov === 'scrappa'
+                                            ? 'var(--accent)'
+                                            : 'var(--warning)';
+                                    const badgeColor =
+                                      obs.mode !== 'live'
+                                        ? 'var(--text-badge)'
+                                        : prov === 'ignav'
+                                          ? '#18181b'
+                                          : '#ffffff';
+                                    return (
+                                      <span
+                                        style={{
+                                          fontSize: '9px',
+                                          padding: '2px 6px',
+                                          borderRadius: '8px',
+                                          fontWeight: 'bold',
+                                          background: badgeBg,
+                                          color: badgeColor,
+                                        }}
+                                      >
+                                        {badgeLabel}
+                                      </span>
+                                    );
+                                  })()}
                                 </td>
                               </tr>
                             );

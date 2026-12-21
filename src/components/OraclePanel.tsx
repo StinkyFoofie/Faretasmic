@@ -459,8 +459,10 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({
         </div>
       </div>
 
-      {/* Live Vault Grounding / Thin-Bucket Flash Deal Indicator */}
-      {(grounding.isGrounded || grounding.isThinBucket) && (
+      {/* Live Vault Grounding, Google Flights Typical Range & Thin-Bucket Flash Deal Indicator */}
+      {(grounding.isGrounded ||
+        grounding.isThinBucket ||
+        (grounding.typicalLowUsd && grounding.typicalHighUsd)) && (
         <div
           style={{
             display: 'flex',
@@ -484,6 +486,25 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({
               }}
             >
               🪙 Vault Grounded ({grounding.liveSampleCount} live • {Math.round(grounding.blendWeight * 100)}%)
+            </span>
+          )}
+          {grounding.typicalLowUsd && grounding.typicalHighUsd && (
+            <span
+              title={
+                grounding.googleFlightInsight ||
+                `Google Flights typical range: $${Math.round(grounding.typicalLowUsd)}–$${Math.round(grounding.typicalHighUsd)} USD`
+              }
+              style={{
+                background: 'var(--bg-input)',
+                border: '1px solid var(--border)',
+                color: 'var(--text-main)',
+                padding: '2px 7px',
+                borderRadius: '10px',
+                fontWeight: 700,
+              }}
+            >
+              📊 Typical ${Math.round(grounding.typicalLowUsd)}–${Math.round(grounding.typicalHighUsd)}
+              {grounding.priceLevel ? ` (${grounding.priceLevel})` : ''}
             </span>
           )}
           {grounding.isThinBucket && grounding.flashDealGapDollars !== null && (

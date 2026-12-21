@@ -2,14 +2,22 @@ import { Airport, AirlineItem, ThemeId, ToastStyleDefinition } from './types';
 
 export const APP_CONFIG = {
   APP_TITLE: "✨ FARETASMIC!",
-  APP_VERSION: "v5",
+  APP_VERSION: "v6",
   FIREBASE: {
     apiKey: "AIzaSyDtUAQVNKqQQ-nIVPIzHZuW7gUjg1j7C_c",
     authDomain: "faretasmic.firebaseapp.com",
     projectId: "faretasmic"
   },
-  DEFAULT_FAILSAFE_LOCKOUT_CALLS: 950,
-  MAXIMUM_FREE_TIER_MONTHLY_CALLS: 1000,
+  // Verified Live G-Agent Google Sheet IDs (Read-Only Viewer mode, zero-login)
+  DEFAULT_G_AGENT_POOHTRAX_ID: "1sJcjwFD1B3TF-CCts_3qc33O21sHSMHEFVqldXrEtCE",
+  DEFAULT_G_AGENT_GROTTO_ID: "1qFd20RHDk1Kd_iNU24mn3ditifRhkoSzTMDnKsQA-90",
+  // 3-API Waterfall Backup Limits (SerpApi 250/mo + Scrappa 500/mo = 750/mo recurring; Ignav 1,000 one-time)
+  SERPAPI_MONTHLY_LIMIT: 250,
+  SCRAPPA_MONTHLY_LIMIT: 500,
+  IGNAV_RESERVE_LIMIT: 1000,
+  MONTHLY_RECURRING_BACKUP_POOL: 750,
+  DEFAULT_FAILSAFE_LOCKOUT_CALLS: 700,
+  MAXIMUM_FREE_TIER_MONTHLY_CALLS: 750,
   DEFAULT_CABIN_CLASS: "economy" as const,
   DEFAULT_HOME_ORIGIN_AIRPORT_IATA: "SFO",
   ENABLE_DEV_DATA_SHUFFLE: true,

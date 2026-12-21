@@ -41,6 +41,30 @@ export interface AirlineItem {
   name: string;
 }
 
+export type DataProvider = 'g_agent' | 'serpapi' | 'scrappa' | 'ignav';
+export type ApiBackupProvider = 'serpapi' | 'scrappa' | 'ignav';
+export type ProviderPreference = 'auto' | ApiBackupProvider;
+export type TrackingSource = 'agent' | 'api';
+export type GAgentRowStatus =
+  | 'Bookable'
+  | 'Sold Out'
+  | 'Unavailable'
+  | 'Canceled'
+  | 'Unverified'
+  | 'Error';
+
+export interface WindowDateEntry {
+  depDate: string;
+  retDate?: string;
+  basePrice: number;
+  currency: CurrencyType;
+  effectiveUsdWith1Bag?: number;
+  carrierCode: string;
+  flightNumber: string;
+  stops: number;
+  priceLevel?: string;
+}
+
 export interface OfferSummary {
   rank: number;
   ignavId: string;
@@ -56,6 +80,17 @@ export interface OfferSummary {
   returnStops?: number;
   returnDurationMinutes?: number;
   hasMixedCarriers: boolean;
+  // v6 G-Agent rich offer metadata
+  fareClass?: string;
+  aircraft?: string;
+  carryOnIncluded?: boolean;
+  freeBagsCount?: number;
+  bagFee?: number;
+  fxCadToUsd?: number;
+  effectiveUsdWith1Bag?: number;
+  bookingUrl?: string;
+  departureDate?: string;
+  priceLevel?: string;
 }
 
 export interface MarketStats {
@@ -74,12 +109,54 @@ export interface IgnavStatusInfo {
   activeCacheEntries: number;
 }
 
+export interface ProviderTierStatus {
+  configured: boolean;
+  mode: 'live' | 'fixture';
+  monthlyLimit: number;
+  resetCadence: 'monthly' | 'one_time';
+  upstreamOnline: boolean;
+  latencyMs: number | null;
+  checkedAt: string;
+  error?: string;
+  accountMeta?: {
+    planName?: string;
+    searchesPerMonth?: number;
+    thisMonthUsage?: number;
+    totalSearchesLeft?: number;
+  };
+}
+
+export interface WaterfallStatusInfo {
+  activeBackupProvider: ApiBackupProvider;
+  anyLiveConfigured: boolean;
+  cacheTtlSeconds: number;
+  activeCacheEntries: number;
+  providers: {
+    serpapi: ProviderTierStatus;
+    scrappa: ProviderTierStatus;
+    ignav: ProviderTierStatus;
+  };
+}
+
+export interface GAgentHealthInfo {
+  status: 'unlinked' | 'checking' | 'synced' | 'updates_ready' | 'offline';
+  sheetId: string;
+  latencyMs: number | null;
+  checkedAt: string | null;
+  latestPullAt: string | null;
+  pendingNewPulls: number;
+  rowCount: number;
+  error?: string;
+}
+
 export interface CacheCheckInfo {
   hit: boolean;
+  provider?: ApiBackupProvider;
   mode: 'live' | 'fixture';
   cachedAt?: string;
   ageSeconds?: number;
   expiresInSeconds?: number;
+  requiresIgnavApproval?: boolean;
 }
 
 export interface VerifiedSpot {
@@ -145,6 +222,14 @@ export interface Route {
   checkedBags?: number;
   excludedAirlines?: string[];
   returnTimeOfDay?: TimeOfDay;
+  // v6 G-Agent & 3-API Waterfall Lifecycle Fields
+  trackingSource?: TrackingSource;
+  poohtraxId?: string;        // Primary immutable Pooh ID (e.g. POOH-001)
+  agentRouteId?: string;      // Internal route_id dedup/fallback key (not exposed in UX/UI)
+  lastSheetTripName?: string; // Last synced trip_name from G-Agent sheet for smart rename detection
+  travelWindow?: string;
+  customNamed?: boolean;
+  lastAgentPullAt?: string;
 }
 
 export interface ToastMessage {

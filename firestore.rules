@@ -47,7 +47,12 @@ service cloud.firestore {
         'durationMinutes', 'departureTimeLocal', 'ignavId',
         'enginePredictedFare', 'predictionDelta', 'daysToDeparture',
         'dayOfWeek', 'isHoliday', 'observedAt', 'createdAt', 'mode',
-        'cached', 'topOffers', 'marketStats'
+        'cached', 'topOffers', 'marketStats',
+        'provider', 'sourceSheet', 'poohtraxId', 'tripName', 'agentRouteId', 'timestampNominal',
+        'travelWindow', 'driftMinutes', 'effectiveUsdWith1Bag', 'bagFee',
+        'fxCadToUsd', 'carryOnIncluded', 'freeBagsCount', 'typicalLowUsd',
+        'typicalHighUsd', 'priceLevel', 'bestValueDate', 'googleFlightInsight',
+        'bookingUrl', 'aircraft', 'windowDateMatrix', 'archivedAt'
       ]) &&
       isValidId(data.id) &&
       data.ownerEmail is string && data.ownerEmail == 'uhetonas@gmail.com' && data.ownerEmail.size() <= 120 &&
@@ -77,6 +82,28 @@ service cloud.firestore {
       data.createdAt is string && data.createdAt.size() <= 40 &&
       data.mode in ['live', 'fixture'] &&
       isOptionalBool(data, 'cached') &&
+      (!( 'provider' in data ) || data.provider in ['g_agent', 'serpapi', 'scrappa', 'ignav']) &&
+      (!( 'sourceSheet' in data ) || data.sourceSheet in ['poohtrax', 'scrooge_grotto']) &&
+      isOptionalString(data, 'poohtraxId', 40) &&
+      isOptionalString(data, 'tripName', 120) &&
+      isOptionalString(data, 'agentRouteId', 128) &&
+      isOptionalString(data, 'timestampNominal', 40) &&
+      isOptionalString(data, 'travelWindow', 80) &&
+      isOptionalNumber(data, 'driftMinutes') &&
+      isOptionalNumber(data, 'effectiveUsdWith1Bag') &&
+      isOptionalNumber(data, 'bagFee') &&
+      isOptionalNumber(data, 'fxCadToUsd') &&
+      isOptionalBool(data, 'carryOnIncluded') &&
+      isOptionalNumber(data, 'freeBagsCount') &&
+      isOptionalNumber(data, 'typicalLowUsd') &&
+      isOptionalNumber(data, 'typicalHighUsd') &&
+      isOptionalString(data, 'priceLevel', 30) &&
+      isOptionalString(data, 'bestValueDate', 40) &&
+      isOptionalString(data, 'googleFlightInsight', 400) &&
+      isOptionalString(data, 'bookingUrl', 500) &&
+      isOptionalString(data, 'aircraft', 60) &&
+      isOptionalString(data, 'archivedAt', 40) &&
+      (!( 'windowDateMatrix' in data ) || (data.windowDateMatrix is list && data.windowDateMatrix.size() <= 31 && (data.windowDateMatrix.size() == 0 || data.windowDateMatrix[0] is map))) &&
       (!( 'topOffers' in data ) || (data.topOffers is list && data.topOffers.size() <= 5 && (data.topOffers.size() == 0 || data.topOffers[0] is map))) &&
       (!( 'marketStats' in data ) || (data.marketStats is map && data.marketStats.keys().hasOnly(['offerCount', 'minFare', 'medianFare', 'maxFare', 'nonstopMinFare', 'carriersObserved'])));
     }
@@ -98,7 +125,9 @@ service cloud.firestore {
         'latestNote', 'verifiedSpots', 'targetFares', 'cabinAnchors',
         'latestTopOffers', 'latestMarketStats', 'latestPullAt',
         'excludeBasicEconomy', 'timeOfDay', 'holidayDays',
-        'isTargetHitCelebrated', 'notes', 'archetypeLabel', 'updatedAt'
+        'isTargetHitCelebrated', 'notes', 'archetypeLabel',
+        'trackingSource', 'poohtraxId', 'agentRouteId', 'lastSheetTripName', 'travelWindow', 'customNamed', 'lastAgentPullAt',
+        'updatedAt'
       ]) &&
       isValidId(data.id) &&
       data.ownerEmail is string && data.ownerEmail == 'uhetonas@gmail.com' && data.ownerEmail.size() <= 120 &&
@@ -131,6 +160,13 @@ service cloud.firestore {
       (!( 'returnTimeOfDay' in data ) || data.returnTimeOfDay in ['anytime', 'morning', 'afternoon', 'evening']) &&
       isOptionalString(data, 'notes', 500) &&
       isOptionalString(data, 'archetypeLabel', 120) &&
+      (!( 'trackingSource' in data ) || data.trackingSource in ['agent', 'api']) &&
+      isOptionalString(data, 'poohtraxId', 40) &&
+      isOptionalString(data, 'agentRouteId', 128) &&
+      isOptionalString(data, 'lastSheetTripName', 120) &&
+      isOptionalString(data, 'travelWindow', 80) &&
+      isOptionalBool(data, 'customNamed') &&
+      isOptionalString(data, 'lastAgentPullAt', 40) &&
       data.updatedAt is string && data.updatedAt.size() <= 40 &&
       (!( 'dataPoints' in data ) || (data.dataPoints is list && data.dataPoints.size() <= 90 && (data.dataPoints.size() == 0 || data.dataPoints[0] is number))) &&
       (!( 'historyLog' in data ) || (data.historyLog is list && data.historyLog.size() <= 20 && (data.historyLog.size() == 0 || data.historyLog[0] is string))) &&
@@ -150,21 +186,49 @@ service cloud.firestore {
         'ownerEmail', 'apiFetches', 'isShieldEnabled', 'lockThreshold', 'updatedAt'
       ]) &&
       data.keys().hasOnly([
-        'ownerEmail', 'apiFetches', 'isShieldEnabled', 'lockThreshold', 'updatedAt'
+        'ownerEmail', 'apiFetches', 'isShieldEnabled', 'lockThreshold',
+        'serpapiFetches', 'scrappaFetches', 'ignavFetches', 'lastMonthlyResetYm',
+        'gAgentPoohtraxId', 'gAgentGrottoId', 'lastGAgentSyncAt', 'lastArchiveAuditAt',
+        'updatedAt'
       ]) &&
       data.ownerEmail is string && data.ownerEmail == 'uhetonas@gmail.com' && data.ownerEmail.size() <= 120 &&
       data.apiFetches is number && data.apiFetches >= 0 && data.apiFetches <= 100000 &&
       data.isShieldEnabled is bool &&
       data.lockThreshold is number && data.lockThreshold >= 1 && data.lockThreshold <= 100000 &&
+      isOptionalNumber(data, 'serpapiFetches') &&
+      isOptionalNumber(data, 'scrappaFetches') &&
+      isOptionalNumber(data, 'ignavFetches') &&
+      isOptionalString(data, 'lastMonthlyResetYm', 10) &&
+      isOptionalString(data, 'gAgentPoohtraxId', 256) &&
+      isOptionalString(data, 'gAgentGrottoId', 256) &&
+      isOptionalString(data, 'lastGAgentSyncAt', 40) &&
+      isOptionalString(data, 'lastArchiveAuditAt', 40) &&
       data.updatedAt is string && data.updatedAt.size() <= 40;
     }
 
-    // Collection 1: scrooge_grotto (Immutable ground-truth observation ledger)
+    // Collection 1: scrooge_grotto (Ground-truth observation ledger; API rows immutable, G-Agent rows reconcilable)
     match /scrooge_grotto/{observationId} {
       allow get: if isValidId(observationId) && (resource == null || existing().ownerEmail == 'uhetonas@gmail.com');
       allow list: if resource.data.ownerEmail == 'uhetonas@gmail.com';
       allow create: if isValidId(observationId) && isValidMarketObservation(incoming()) && incoming().id == observationId;
-      allow update, delete: if false;
+      allow update: if isValidId(observationId) &&
+        existing().ownerEmail == 'uhetonas@gmail.com' &&
+        ('provider' in existing()) &&
+        existing().provider == 'g_agent' &&
+        incoming().ownerEmail == existing().ownerEmail &&
+        incoming().id == existing().id &&
+        incoming().provider == 'g_agent' &&
+        isValidMarketObservation(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'routeId', 'poohtraxId', 'tripName', 'agentRouteId', 'observedLowestFare', 'currency', 'carrierCode', 'flightNumber',
+          'operatingCarrier', 'stops', 'durationMinutes', 'departureTimeLocal',
+          'topOffers', 'marketStats', 'sourceSheet', 'travelWindow', 'driftMinutes',
+          'effectiveUsdWith1Bag', 'bagFee', 'fxCadToUsd', 'carryOnIncluded',
+          'freeBagsCount', 'typicalLowUsd', 'typicalHighUsd', 'priceLevel',
+          'bestValueDate', 'googleFlightInsight', 'bookingUrl', 'aircraft',
+          'windowDateMatrix', 'archivedAt', 'observedAt'
+        ]);
+      allow delete: if false;
     }
 
     // Collection 2: poohtrax (Zero-login always-active POOHTRAX monitored trips)
@@ -187,12 +251,14 @@ service cloud.firestore {
           'latestNote', 'verifiedSpots', 'targetFares', 'cabinAnchors',
           'latestTopOffers', 'latestMarketStats', 'latestPullAt',
           'excludeBasicEconomy', 'timeOfDay', 'holidayDays',
-          'isTargetHitCelebrated', 'notes', 'archetypeLabel', 'updatedAt'
+          'isTargetHitCelebrated', 'notes', 'archetypeLabel',
+          'trackingSource', 'poohtraxId', 'agentRouteId', 'lastSheetTripName', 'travelWindow', 'customNamed', 'lastAgentPullAt',
+          'updatedAt'
         ]);
       allow delete: if isValidId(routeId) && existing().ownerEmail == 'uhetonas@gmail.com';
     }
 
-    // Collection 3: tronminal (Zero-login always-active Flynn's Terminal token counter & Fetch Shield settings)
+    // Collection 3: tronminal (Zero-login always-active Tronminal telemetry & G-Agent Sheet IDs)
     match /tronminal/{settingId} {
       allow get: if isValidId(settingId) && settingId == 'telemetry' && (resource == null || existing().ownerEmail == 'uhetonas@gmail.com');
       allow list: if false;
@@ -203,7 +269,10 @@ service cloud.firestore {
         existing().ownerEmail == 'uhetonas@gmail.com' &&
         incoming().ownerEmail == existing().ownerEmail &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'apiFetches', 'isShieldEnabled', 'lockThreshold', 'updatedAt'
+          'apiFetches', 'isShieldEnabled', 'lockThreshold',
+          'serpapiFetches', 'scrappaFetches', 'ignavFetches', 'lastMonthlyResetYm',
+          'gAgentPoohtraxId', 'gAgentGrottoId', 'lastGAgentSyncAt', 'lastArchiveAuditAt',
+          'updatedAt'
         ]);
       allow delete: if false;
     }

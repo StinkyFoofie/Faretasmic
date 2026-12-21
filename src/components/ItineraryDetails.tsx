@@ -1,13 +1,17 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Route } from '../types';
+import { formatRouteForGAgentCopy } from '../engine/gAgentSync';
 
 interface ItineraryDetailsProps {
   route: Route;
   onOpenFlightHistory?: () => void;
   flightHistoryCount?: number;
   onTriggerLivePull?: () => void;
+  onOpenGAgentSync?: () => void;
   onOpenManualTrueUp?: () => void;
   onOpenFlightSpecs?: () => void;
+  onRenameRoute?: (routeId: string, newTag: string) => void;
+  onCopySuccess?: (msg: string) => void;
 }
 
 export const ItineraryDetails: React.FC<ItineraryDetailsProps> = ({
@@ -15,18 +19,47 @@ export const ItineraryDetails: React.FC<ItineraryDetailsProps> = ({
   onOpenFlightHistory,
   flightHistoryCount = 0,
   onTriggerLivePull,
+  onOpenGAgentSync,
   onOpenManualTrueUp,
   onOpenFlightSpecs,
+  onRenameRoute,
+  onCopySuccess,
 }) => {
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [draftTag, setDraftTag] = useState(route.tag);
+
+  useEffect(() => {
+    setDraftTag(route.tag);
+    setIsRenaming(false);
+  }, [route.id, route.tag]);
+
+  const commitRename = () => {
+    const cleaned = draftTag.trim();
+    if (cleaned && cleaned !== route.tag && onRenameRoute) {
+      onRenameRoute(route.id, cleaned);
+    }
+    setIsRenaming(false);
+  };
+
+  const handleCopyForGAgent = async () => {
+    const spec = formatRouteForGAgentCopy(route);
+    try {
+      await navigator.clipboard.writeText(spec);
+      onCopySuccess?.(`📋 Copied G-Agent spec for "${route.tag}"!`);
+    } catch {
+      onCopySuccess?.('📋 Clipboard blocked — copy spec inside G-Agent Sync modal.');
+    }
+  };
+
   const d1 = route.depDate
-    ? new Date(route.depDate).toLocaleDateString('en-US', {
+    ? new Date(`${route.depDate}T00:00:00`).toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
       })
     : 'TBD';
 
   const d2 = route.retDate
-    ? new Date(route.retDate).toLocaleDateString('en-US', {
+    ? new Date(`${route.retDate}T00:00:00`).toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
       })
@@ -34,8 +67,13 @@ export const ItineraryDetails: React.FC<ItineraryDetailsProps> = ({
 
   const isOneWay = route.tripType === 'one-way';
   const isOpenJaw = route.tripType === 'open-jaw' || (route.returnOrigin && route.returnOrigin !== route.dest);
+  const isAgentSynced = route.trackingSource === 'agent';
 
-  const datesSummary = isOneWay ? d1 : `${d1} – ${d2}`;
+  const datesSummary = route.travelWindow
+    ? route.travelWindow
+    : isOneWay
+      ? d1
+      : `${d1} – ${d2}`;
   const routeSummary = isOneWay
     ? `${route.origin} ➔ ${route.dest}`
     : isOpenJaw
@@ -52,9 +90,115 @@ export const ItineraryDetails: React.FC<ItineraryDetailsProps> = ({
       <div className="flight-passport-strip">
         {/* Left: Traveler Boarding Badge */}
         <div className="passport-badge-cluster">
-          <div className="passport-tag-badge" title={route.tag}>
-            🏷️ <strong>{route.tag}</strong>
-          </div>
+          {isRenaming ? (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+              <input
+                type="text"
+                value={draftTag}
+                maxLength={120}
+                autoFocus
+                onChange={(e) => setDraftTag(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitRename();
+                  if (e.key === 'Escape') {
+                    setDraftTag(route.tag);
+                    setIsRenaming(false);
+                  }
+                }}
+                style={{
+                  background: 'var(--bg-input)',
+                  border: '1px solid var(--accent)',
+                  color: 'var(--text-main)',
+                  borderRadius: '6px',
+                  padding: '2px 8px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  width: '185px',
+                  outline: 'none',
+                }}
+              />
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={commitRename}
+                style={{ padding: '2px 6px', fontSize: '10px' }}
+              >
+                ✓
+              </button>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => {
+                  setDraftTag(route.tag);
+                  setIsRenaming(false);
+                }}
+                style={{ padding: '2px 6px', fontSize: '10px' }}
+              >
+                ✕
+              </button>
+            </div>
+          ) : (
+            <div className="passport-tag-badge" title={route.tag} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+              <span>🏷️ <strong>{route.tag}</strong></span>
+              {onRenameRoute && (
+                <button
+                  type="button"
+                  onClick={() => setIsRenaming(true)}
+                  title="Rename this Pooh flight"
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    cursor: 'pointer',
+                    padding: '0 2px',
+                    fontSize: '11px',
+                    opacity: 0.75,
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  ✏️
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* v6 Source Indicator */}
+          {isAgentSynced ? (
+            <span
+              style={{
+                fontSize: '10px',
+                fontWeight: 800,
+                padding: '2px 6px',
+                borderRadius: '6px',
+                background: 'rgba(16, 185, 129, 0.14)',
+                color: 'var(--success)',
+                border: '1px solid rgba(16, 185, 129, 0.3)',
+                whiteSpace: 'nowrap',
+              }}
+              title={`Tracked automatically by G-Agent${route.poohtraxId ? ` (${route.poohtraxId})` : ''}`}
+            >
+              {route.poohtraxId ? `🤖 ${route.poohtraxId}` : '🤖 G-Agent'}
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={handleCopyForGAgent}
+              style={{
+                fontSize: '10px',
+                fontWeight: 800,
+                padding: '2px 6px',
+                borderRadius: '6px',
+                background: 'var(--bg-input)',
+                color: 'var(--text-muted)',
+                border: '1px solid var(--border)',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              }}
+              title="Click to copy formatted spec for G-Agent POOHTRAX sheet"
+            >
+              📋 Pending G-Agent
+            </button>
+          )}
+
           <div className="passport-meta-divider">•</div>
           <div className="passport-route-badge">
             🛫 <strong>{routeSummary}</strong>
@@ -77,7 +221,7 @@ export const ItineraryDetails: React.FC<ItineraryDetailsProps> = ({
               className="secondary-btn btn-passport-action"
               id="ui-btn-flight-specs"
               onClick={onOpenFlightSpecs}
-              title="Inspect Complete Flight Specifications & Manifest (Baggage, Stops, Times)"
+              title="Inspect Complete Flight Specifications & Rename Pooh"
             >
               <span>🐻 Poohs</span>
             </button>
@@ -95,16 +239,42 @@ export const ItineraryDetails: React.FC<ItineraryDetailsProps> = ({
             </button>
           )}
 
-          {onTriggerLivePull && (
-            <button
-              type="button"
-              className="secondary-btn btn-passport-action btn-pull-live"
-              id="ui-btn-pull-live-fare"
-              onClick={onTriggerLivePull}
-              title="Pull Live Market Fare & Archive to Scrooge Grotto Cloud Training Vault"
-            >
-              <span>⚡ Pull Live Fare</span>
-            </button>
+          {isAgentSynced && onOpenGAgentSync ? (
+            <>
+              <button
+                type="button"
+                className="secondary-btn btn-passport-action btn-pull-live"
+                id="ui-btn-sync-g-agent"
+                onClick={onOpenGAgentSync}
+                title="Sync Latest Daily Pulls from G-Agent POOHTRAX Sheet (∞ • $0)"
+              >
+                <span>🔄 Sync G-Agent</span>
+              </button>
+              {onTriggerLivePull && (
+                <button
+                  type="button"
+                  className="secondary-btn btn-passport-action"
+                  id="ui-btn-pull-live-fare"
+                  onClick={onTriggerLivePull}
+                  title="On-Demand 3-API Waterfall Spot-Check (SerpApi / Scrappa / Ignav Reserve)"
+                  style={{ opacity: 0.85 }}
+                >
+                  <span>⚡ Spot Check</span>
+                </button>
+              )}
+            </>
+          ) : (
+            onTriggerLivePull && (
+              <button
+                type="button"
+                className="secondary-btn btn-passport-action btn-pull-live"
+                id="ui-btn-pull-live-fare"
+                onClick={onTriggerLivePull}
+                title="Pull Live Market Fare via 3-API Waterfall & Archive to Scrooge Grotto"
+              >
+                <span>⚡ Pull Live Fare</span>
+              </button>
+            )
           )}
 
           {onOpenFlightHistory && (
@@ -113,7 +283,7 @@ export const ItineraryDetails: React.FC<ItineraryDetailsProps> = ({
               className="secondary-btn btn-passport-action"
               id="ui-btn-flight-history"
               onClick={onOpenFlightHistory}
-              title="Flight Number & Codeshare History Log"
+              title="Scrooge Grotto Vault & Flight History Log"
             >
               <span>📋 F# Log</span>
               {flightHistoryCount > 0 && (

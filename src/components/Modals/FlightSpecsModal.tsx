@@ -1,10 +1,13 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Route, CabinClass } from '../../types';
+import { formatRouteForGAgentCopy } from '../../engine/gAgentSync';
 
 interface FlightSpecsModalProps {
   route: Route;
   activeCabin: CabinClass;
   onClose: () => void;
+  onRenameRoute?: (routeId: string, newTag: string) => void;
+  onCopySuccess?: (msg: string) => void;
 }
 
 const CABIN_LABELS: Record<CabinClass, string> = {
@@ -25,20 +28,56 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
   route,
   activeCabin,
   onClose,
+  onRenameRoute,
+  onCopySuccess,
 }) => {
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [draftName, setDraftName] = useState(route.tag);
+
+  useEffect(() => {
+    setDraftName(route.tag);
+    setIsEditingName(false);
+  }, [route.id, route.tag]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (isEditingName) {
+          setIsEditingName(false);
+          setDraftName(route.tag);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [onClose, isEditingName, route.tag]);
+
+  const handleSaveRename = () => {
+    const cleaned = draftName.trim();
+    if (cleaned && cleaned !== route.tag && onRenameRoute) {
+      onRenameRoute(route.id, cleaned);
+    }
+    setIsEditingName(false);
+  };
+
+  const handleCopySpec = async () => {
+    const spec = formatRouteForGAgentCopy(route);
+    try {
+      await navigator.clipboard.writeText(spec);
+      onCopySuccess?.(`📋 Copied G-Agent spec for "${route.tag}"!`);
+    } catch {
+      onCopySuccess?.('📋 Clipboard permission blocked — copy from G-Agent Sync modal.');
+    }
+  };
 
   const isOneWay = route.tripType === 'one-way';
   const isOpenJaw = route.tripType === 'open-jaw';
+  const isAgentSynced = route.trackingSource === 'agent';
 
   const d1 = route.depDate
-    ? new Date(route.depDate).toLocaleDateString('en-US', {
+    ? new Date(`${route.depDate}T00:00:00`).toLocaleDateString('en-US', {
         weekday: 'short',
         month: 'short',
         day: 'numeric',
@@ -47,7 +86,7 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
     : 'TBD';
 
   const d2 = route.retDate
-    ? new Date(route.retDate).toLocaleDateString('en-US', {
+    ? new Date(`${route.retDate}T00:00:00`).toLocaleDateString('en-US', {
         weekday: 'short',
         month: 'short',
         day: 'numeric',
@@ -75,20 +114,83 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
         className="modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
-          maxWidth: '560px',
+          maxWidth: '580px',
           width: '94%',
           maxHeight: '90vh',
           display: 'flex',
           flexDirection: 'column',
         }}
       >
-        {/* Header */}
-        <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        {/* Header with Inline Pooh Rename */}
+        <div className="modal-header" style={{ gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0 }}>
             <span style={{ fontSize: '20px' }}>🐻</span>
-            <div className="modal-title" style={{ fontSize: '16px', lineHeight: 1.2 }}>
-              Poohs for {route.tag}
-            </div>
+            {isEditingName ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: 1 }}>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={draftName}
+                  maxLength={120}
+                  autoFocus
+                  onChange={(e) => setDraftName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveRename();
+                    if (e.key === 'Escape') {
+                      setIsEditingName(false);
+                      setDraftName(route.tag);
+                    }
+                  }}
+                  style={{ height: '32px', fontSize: '13px', padding: '4px 8px', flex: 1 }}
+                />
+                <button
+                  type="button"
+                  className="primary-btn"
+                  onClick={handleSaveRename}
+                  style={{ padding: '4px 10px', fontSize: '11px' }}
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={() => {
+                    setIsEditingName(false);
+                    setDraftName(route.tag);
+                  }}
+                  style={{ padding: '4px 8px', fontSize: '11px' }}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                <div
+                  className="modal-title"
+                  style={{
+                    fontSize: '16px',
+                    lineHeight: 1.2,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                  title={route.tag}
+                >
+                  Poohs for {route.tag}
+                </div>
+                {onRenameRoute && (
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={() => setIsEditingName(true)}
+                    title="Rename this Pooh flight"
+                    style={{ padding: '3px 8px', fontSize: '11px', whiteSpace: 'nowrap' }}
+                  >
+                    ✏️ Rename
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           <button
             type="button"
@@ -102,6 +204,44 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
 
         {/* Modal Body */}
         <div className="modal-body" style={{ padding: '16px', gap: '14px', overflowY: 'auto' }}>
+          {/* v6 Tracking Source Banner */}
+          <div
+            style={{
+              background: isAgentSynced ? 'rgba(16, 185, 129, 0.10)' : 'var(--bg-input)',
+              border: isAgentSynced ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid var(--border)',
+              borderRadius: 'var(--radius)',
+              padding: '10px 12px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ fontSize: '12px' }}>
+              <strong style={{ color: isAgentSynced ? 'var(--success)' : 'var(--accent)' }}>
+                {isAgentSynced ? '🤖 G-Agent Synced (∞ Primary)' : '📋 Pending G-Agent (API Mode)'}
+              </strong>
+              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                {isAgentSynced
+                  ? `${route.poohtraxId ? `POOHTRAX ID: ${route.poohtraxId}` : 'Linked to POOHTRAX Sheet'}${
+                      route.travelWindow ? ` • Window: ${route.travelWindow}` : ''
+                    }`
+                  : 'Copy this Pooh spec to add it to your POOHTRAX Google Sheet for $0 daily tracking.'}
+              </div>
+            </div>
+            {!isAgentSynced && (
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={handleCopySpec}
+                style={{ padding: '5px 10px', fontSize: '11px', fontWeight: 700 }}
+              >
+                📋 Copy for G-Agent
+              </button>
+            )}
+          </div>
+
           {/* Card: Routing & Schedule */}
           <div
             style={{
@@ -123,6 +263,13 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
                 <span style={{ color: 'var(--text-muted)' }}>🛫 Outbound:</span>
                 <strong>{route.origin} ➔ {route.dest} ({d1})</strong>
               </div>
+
+              {route.travelWindow && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: '4px' }}>
+                  <span style={{ color: 'var(--text-muted)' }}>🗓️ Travel Window:</span>
+                  <strong>{route.travelWindow}</strong>
+                </div>
+              )}
 
               {!isOneWay && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border)', paddingBottom: '4px' }}>
@@ -237,7 +384,7 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
             </div>
           </div>
 
-          {/* Proposal 3: Latest Pulled Market Snapshot (Top 5 Offers & Stats) */}
+          {/* Latest Pulled Market Snapshot (Top 5 Offers & Stats + v6 G-Agent Rich Fields) */}
           {route.latestTopOffers && route.latestTopOffers.length > 0 && (
             <div
               id="panel-latest-top-offers"
@@ -310,6 +457,11 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
                   const depTime = offer.departureTimeLocal?.includes('T')
                     ? offer.departureTimeLocal.split('T')[1]?.slice(0, 5)
                     : '';
+                  const safeBookingUrl =
+                    offer.bookingUrl && /^https?:\/\//i.test(offer.bookingUrl)
+                      ? offer.bookingUrl
+                      : null;
+
                   return (
                     <div
                       key={`${offer.rank}_${offer.ignavId}`}
@@ -331,22 +483,43 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
                           <span style={{ fontWeight: 500, fontSize: '11px', color: 'var(--text-muted)' }}>
                             ({offer.operatingCarrier})
                           </span>
+                          {offer.departureDate && (
+                            <span style={{ fontWeight: 600, fontSize: '10.5px', color: 'var(--accent)', marginLeft: '6px' }}>
+                              {offer.departureDate}
+                            </span>
+                          )}
                         </strong>
                         <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
                           {offer.stops === 0 ? 'Nonstop' : `${offer.stops} stop${offer.stops > 1 ? 's' : ''}`}
                           {hrs > 0 || mins > 0 ? ` • ${hrs}h ${mins}m` : ''}
                           {depTime ? ` • Dep ${depTime}` : ''}
+                          {offer.aircraft ? ` • ${offer.aircraft}` : ''}
+                          {offer.effectiveUsdWith1Bag
+                            ? ` • ~$${Math.round(offer.effectiveUsdWith1Bag)} USD w/1 bag`
+                            : ''}
                         </span>
                       </div>
-                      <strong
-                        style={{
-                          fontSize: '13px',
-                          color: offer.rank === 1 ? 'var(--success)' : 'var(--text-main)',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        ${offer.amount.toFixed(0)} {offer.currency}
-                      </strong>
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
+                        <strong
+                          style={{
+                            fontSize: '13px',
+                            color: offer.rank === 1 ? 'var(--success)' : 'var(--text-main)',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          ${offer.amount.toFixed(0)} {offer.currency}
+                        </strong>
+                        {safeBookingUrl && (
+                          <a
+                            href={safeBookingUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ fontSize: '10px', color: 'var(--accent)', textDecoration: 'underline' }}
+                          >
+                            Book ↗
+                          </a>
+                        )}
+                      </div>
                     </div>
                   );
                 })}

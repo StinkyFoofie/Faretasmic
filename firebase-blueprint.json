@@ -2,7 +2,7 @@
   "entities": {
     "MarketObservation": {
       "title": "MarketObservation",
-      "description": "Immutable ground-truth airline fare observation from live Ignav or fixture search with Top-5 offers and market distribution stats for trending analysis",
+      "description": "Ground-truth airline fare observation from G-Agent Google Sheet Sync or 3-API Waterfall (SerpApi, Scrappa, Ignav) with Top-5 offers, market stats, and window breakdowns",
       "type": "object",
       "properties": {
         "id": {
@@ -59,7 +59,7 @@
         },
         "observedLowestFare": {
           "type": "number",
-          "description": "Lowest verified fare price detected"
+          "description": "Lowest verified base fare price detected"
         },
         "currency": {
           "type": "string",
@@ -96,7 +96,7 @@
         },
         "ignavId": {
           "type": "string",
-          "description": "Ignav unique offer identifier",
+          "description": "Provider unique offer identifier",
           "maxLength": 128
         },
         "enginePredictedFare": {
@@ -140,11 +140,95 @@
         },
         "topOffers": {
           "type": "array",
-          "description": "Up to 5 lowest verified offer summaries from the Ignav pull"
+          "description": "Up to 5 lowest verified offer summaries"
         },
         "marketStats": {
           "type": "object",
           "description": "Aggregate min, median, max, nonstop min, offerCount, and carriers observed"
+        },
+        "provider": {
+          "type": "string",
+          "description": "Data provider source",
+          "enum": ["g_agent", "serpapi", "scrappa", "ignav"]
+        },
+        "sourceSheet": {
+          "type": "string",
+          "description": "G-Agent CSV source tab",
+          "enum": ["poohtrax", "scrooge_grotto"]
+        },
+        "poohtraxId": {
+          "type": "string",
+          "description": "Immutable G-Agent POOHTRAX identifier (e.g., POOH-001)",
+          "maxLength": 40
+        },
+        "tripName": {
+          "type": "string",
+          "description": "G-Agent trip name at time of pull",
+          "maxLength": 120
+        },
+        "agentRouteId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "timestampNominal": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "travelWindow": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "driftMinutes": {
+          "type": "number"
+        },
+        "effectiveUsdWith1Bag": {
+          "type": "number"
+        },
+        "bagFee": {
+          "type": "number"
+        },
+        "fxCadToUsd": {
+          "type": "number"
+        },
+        "carryOnIncluded": {
+          "type": "boolean"
+        },
+        "freeBagsCount": {
+          "type": "number"
+        },
+        "typicalLowUsd": {
+          "type": "number"
+        },
+        "typicalHighUsd": {
+          "type": "number"
+        },
+        "priceLevel": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "bestValueDate": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "googleFlightInsight": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "bookingUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "aircraft": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "windowDateMatrix": {
+          "type": "array",
+          "description": "Compact best-per-date breakdown across travel window"
+        },
+        "archivedAt": {
+          "type": "string",
+          "maxLength": 40
         }
       },
       "required": [
@@ -165,7 +249,7 @@
     },
     "TrackedRoute": {
       "title": "TrackedRoute",
-      "description": "Cloud-synced POOHTRAX monitored route with multi-cabin Zurgulate targets, cabin anchors, and latest Top-5 snapshot",
+      "description": "Cloud-synced POOHTRAX monitored route with multi-cabin Zurgulate targets, G-Agent binding, and latest Top-5 snapshot",
       "type": "object",
       "properties": {
         "id": {
@@ -318,6 +402,35 @@
           "type": "string",
           "enum": ["anytime", "morning", "afternoon", "evening"]
         },
+        "trackingSource": {
+          "type": "string",
+          "enum": ["agent", "api"]
+        },
+        "poohtraxId": {
+          "type": "string",
+          "description": "Immutable G-Agent POOHTRAX identifier (e.g., POOH-001)",
+          "maxLength": 40
+        },
+        "agentRouteId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "lastSheetTripName": {
+          "type": "string",
+          "description": "Last trip_name synced from the G-Agent sheet for smart rename detection",
+          "maxLength": 120
+        },
+        "travelWindow": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "customNamed": {
+          "type": "boolean"
+        },
+        "lastAgentPullAt": {
+          "type": "string",
+          "maxLength": 40
+        },
         "updatedAt": {
           "type": "string",
           "maxLength": 40
@@ -342,7 +455,7 @@
     },
     "TelemetrySettings": {
       "title": "TelemetrySettings",
-      "description": "Owner-synced Ignav token counter and Fetch Shield circuit-breaker settings",
+      "description": "Owner-synced G-Agent Sheet IDs, 3-API Waterfall token counters, monthly reset state, and Fetch Shield settings",
       "type": "object",
       "properties": {
         "ownerEmail": {
@@ -357,6 +470,35 @@
         },
         "lockThreshold": {
           "type": "number"
+        },
+        "serpapiFetches": {
+          "type": "number"
+        },
+        "scrappaFetches": {
+          "type": "number"
+        },
+        "ignavFetches": {
+          "type": "number"
+        },
+        "lastMonthlyResetYm": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "gAgentPoohtraxId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "gAgentGrottoId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "lastGAgentSyncAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "lastArchiveAuditAt": {
+          "type": "string",
+          "maxLength": 40
         },
         "updatedAt": {
           "type": "string",
@@ -375,15 +517,15 @@
   "firestore": {
     "/scrooge_grotto/{observationId}": {
       "schema": "MarketObservation",
-      "description": "Immutable collection of ground-truth airline fare observations, Top-5 offers, and market stats for trending analysis"
+      "description": "Collection of ground-truth airline fare observations from G-Agent and 3-API Waterfall"
     },
     "/poohtrax/{routeId}": {
       "schema": "TrackedRoute",
-      "description": "Always-active POOHTRAX monitored flight routes, targets, and verified cabin anchors"
+      "description": "Always-active POOHTRAX monitored flight routes, targets, G-Agent bindings, and verified cabin anchors"
     },
     "/tronminal/{settingId}": {
       "schema": "TelemetrySettings",
-      "description": "Always-active Flynn's Terminal API token usage counter and Fetch Shield settings"
+      "description": "Always-active Tronminal G-Agent Sheet IDs, 3-API Waterfall token usage counters, and Fetch Shield settings"
     }
   }
 }

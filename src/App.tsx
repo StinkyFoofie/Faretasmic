@@ -10,6 +10,10 @@ import {
   MarketStats,
   CacheCheckInfo,
   CurrencyType,
+  ProviderPreference,
+  ApiBackupProvider,
+  WaterfallStatusInfo,
+  GAgentHealthInfo,
 } from './types';
 import { APP_CONFIG, THEMES_LIST, TOAST_STYLES_LIST } from './config';
 import { Header } from './components/Header';
@@ -21,7 +25,7 @@ import { Toast } from './components/Toast';
 import { useOutsideClick } from './hooks/useOutsideClick';
 
 import { ThemeModal } from './components/Modals/ThemeModal';
-import { SettingsModal } from './components/Modals/SettingsModal';
+import { SettingsModal, SettingsSavePayload } from './components/Modals/SettingsModal';
 import { ManualTrueUpModal } from './components/Modals/ManualTrueUpModal';
 import { FetchOverrideModal } from './components/Modals/FetchOverrideModal';
 import { UntrackConfirmModal } from './components/Modals/UntrackConfirmModal';
@@ -32,9 +36,11 @@ import { FlightHistoryModal } from './components/Modals/FlightHistoryModal';
 import { LivePullConfirmModal } from './components/Modals/LivePullConfirmModal';
 import { FlightSpecsModal } from './components/Modals/FlightSpecsModal';
 import { BrunophesyInputsModal } from './components/Modals/BrunophesyInputsModal';
+import { GAgentSyncModal, GAgentCommitPayload } from './components/Modals/GAgentSyncModal';
 import {
   MarketObservation,
   saveMarketObservation,
+  upsertGAgentObservation,
   loadCloudVaultObservations,
   getLocalObservations,
   loadCloudRoutes,
@@ -42,12 +48,17 @@ import {
   deleteCloudRoute,
   loadCloudTelemetrySettings,
   saveCloudTelemetrySettings,
+  getCurrentYearMonth,
 } from './services/marketVault';
+import {
+  ArchiveReconcilePlan,
+  buildGAgentObservationId,
+  createRouteFromDiscoveredPooh,
+} from './engine/gAgentSync';
 import { testFirestoreConnection } from './lib/firebase';
 
 import {
   SEED_ROUTE,
-  generateAeroFluxTrajectory,
   generateCabinSpecificTrajectory,
   generateMarketArchetypeScenario,
 } from './engine/aeroflux';
@@ -66,7 +77,7 @@ const DISNEY_THEMES = new Set<string>([
 ]);
 
 export const App: React.FC = () => {
-  // Theme state (Default to Fantasmic Sorcerer, fallback for legacy themes)
+  // Theme state (Default to Fantasmic Sorcerer)
   const [activeTheme, setActiveTheme] = useState<ThemeId>(() => {
     const saved = localStorage.getItem('app_theme');
     if (saved && DISNEY_THEMES.has(saved)) {
@@ -75,7 +86,6 @@ export const App: React.FC = () => {
     return 'fantasmic-sorcerer';
   });
 
-  // Apply theme to body and synchronize document head meta theme-color (Proposal 2)
   useEffect(() => {
     document.body.setAttribute('data-theme', activeTheme);
     localStorage.setItem('app_theme', activeTheme);
@@ -93,12 +103,27 @@ export const App: React.FC = () => {
     }
   }, [activeTheme]);
 
-  // Quota and telemetry state (defaults cleanly to 0; persists across refreshes & syncs to Firestore)
-  const [apiFetches, setApiFetches] = useState<number>(() => {
-    const saved = localStorage.getItem('faretasmic_fetches');
-    const parsed = saved !== null ? parseInt(saved, 10) : 0;
+  // ============================================================================
+  // v6 3-API WATERFALL COUNTERS + G-AGENT GOOGLE SHEET IDs + SHIELD STATE
+  // ============================================================================
+  const [serpapiFetches, setSerpapiFetches] = useState<number>(() => {
+    const parsed = parseInt(localStorage.getItem('faretasmic_serpapi_fetches') || '0', 10);
     return isNaN(parsed) ? 0 : Math.max(0, parsed);
   });
+  const [scrappaFetches, setScrappaFetches] = useState<number>(() => {
+    const parsed = parseInt(localStorage.getItem('faretasmic_scrappa_fetches') || '0', 10);
+    return isNaN(parsed) ? 0 : Math.max(0, parsed);
+  });
+  const [ignavFetches, setIgnavFetches] = useState<number>(() => {
+    const savedIgnav = localStorage.getItem('faretasmic_ignav_fetches');
+    const legacy = localStorage.getItem('faretasmic_fetches');
+    const parsed = parseInt(savedIgnav ?? legacy ?? '0', 10);
+    return isNaN(parsed) ? 0 : Math.max(0, parsed);
+  });
+  const [lastMonthlyResetYm, setLastMonthlyResetYm] = useState<string>(() => {
+    return localStorage.getItem('faretasmic_last_reset_ym') || getCurrentYearMonth();
+  });
+
   const [isShieldEnabled, setIsShieldEnabled] = useState<boolean>(() => {
     const saved = localStorage.getItem('faretasmic_shield_enabled');
     return saved !== null ? saved === 'true' : true;
@@ -109,19 +134,48 @@ export const App: React.FC = () => {
     return isNaN(parsed) || parsed < 1 ? APP_CONFIG.DEFAULT_FAILSAFE_LOCKOUT_CALLS : parsed;
   });
 
+  // Pre-wired verified live G-Agent Google Sheet IDs (persisted in localStorage + Firestore tronminal)
+  const [gAgentPoohtraxId, setGAgentPoohtraxId] = useState<string>(() => {
+    return (
+      localStorage.getItem('faretasmic_gagent_poohtrax_id') ||
+      APP_CONFIG.DEFAULT_G_AGENT_POOHTRAX_ID
+    );
+  });
+  const [gAgentGrottoId, setGAgentGrottoId] = useState<string>(() => {
+    return (
+      localStorage.getItem('faretasmic_gagent_grotto_id') ||
+      APP_CONFIG.DEFAULT_G_AGENT_GROTTO_ID
+    );
+  });
+  const [lastGAgentSyncAt, setLastGAgentSyncAt] = useState<string | null>(() =>
+    localStorage.getItem('faretasmic_last_gagent_sync')
+  );
+  const [lastArchiveAuditAt, setLastArchiveAuditAt] = useState<string | null>(() =>
+    localStorage.getItem('faretasmic_last_archive_audit')
+  );
+
+  // Recurring monthly backup pool usage = SerpApi + Scrappa
+  const apiFetches = serpapiFetches + scrappaFetches;
+
   useEffect(() => {
-    localStorage.setItem('faretasmic_fetches', apiFetches.toString());
-  }, [apiFetches]);
+    localStorage.setItem('faretasmic_serpapi_fetches', String(serpapiFetches));
+    localStorage.setItem('faretasmic_scrappa_fetches', String(scrappaFetches));
+    localStorage.setItem('faretasmic_ignav_fetches', String(ignavFetches));
+    localStorage.setItem('faretasmic_fetches', String(serpapiFetches + scrappaFetches));
+    localStorage.setItem('faretasmic_last_reset_ym', lastMonthlyResetYm);
+  }, [serpapiFetches, scrappaFetches, ignavFetches, lastMonthlyResetYm]);
 
   useEffect(() => {
     localStorage.setItem('faretasmic_shield_enabled', String(isShieldEnabled));
-  }, [isShieldEnabled]);
+    localStorage.setItem('faretasmic_lock_threshold', String(lockThreshold));
+  }, [isShieldEnabled, lockThreshold]);
 
   useEffect(() => {
-    localStorage.setItem('faretasmic_lock_threshold', lockThreshold.toString());
-  }, [lockThreshold]);
+    localStorage.setItem('faretasmic_gagent_poohtrax_id', gAgentPoohtraxId);
+    localStorage.setItem('faretasmic_gagent_grotto_id', gAgentGrottoId);
+  }, [gAgentPoohtraxId, gAgentGrottoId]);
 
-  // Monitored routes state (defaults to 🌱 Seed route if empty)
+  // Monitored routes state (preserves 🌱 Seed route for testing)
   const [routes, setRoutes] = useState<Route[]>(() => {
     try {
       const saved = localStorage.getItem('faretasmic_routes');
@@ -148,12 +202,10 @@ export const App: React.FC = () => {
 
   const activeRoute = routes.find((r) => r.id === selectedRouteId) || null;
 
-  // Active cabin view selection (synchronized between chart, target box, and oracle)
   const [activeCabin, setActiveCabin] = useState<CabinClass>(() => {
     return activeRoute?.cabin || 'economy';
   });
 
-  // Keep activeCabin in sync when route changes
   useEffect(() => {
     if (activeRoute?.cabin) {
       setActiveCabin(activeRoute.cabin);
@@ -184,12 +236,8 @@ export const App: React.FC = () => {
   const showToast = (text: string, isCelebration?: boolean, style?: ToastStyle) => {
     const effectiveStyle = style || activeToastStyle;
     const id = 'toast_' + Date.now() + Math.random().toString(36).substring(2, 6);
-    setToasts((prev) => [
-      ...prev,
-      { id, text, isCelebration, style: effectiveStyle },
-    ]);
+    setToasts((prev) => [...prev, { id, text, isCelebration, style: effectiveStyle }]);
 
-    // Map toast style to dashboard environmental FX
     let fxName = '';
     if (effectiveStyle === 'pixie-dust') fxName = 'fx-pixie-ripple';
     else if (effectiveStyle === 'bippity-boppity') fxName = 'fx-bippity-cascade';
@@ -205,9 +253,7 @@ export const App: React.FC = () => {
     }
 
     setTimeout(() => {
-      setToasts((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, collapsing: true } : t))
-      );
+      setToasts((prev) => prev.map((t) => (t.id === id ? { ...t, collapsing: true } : t)));
       setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
       }, 480);
@@ -225,7 +271,7 @@ export const App: React.FC = () => {
     );
   };
 
-  // Celestial Target Hit Celebration (Proposal 3)
+  // Celestial Target Hit Celebration
   useEffect(() => {
     if (!activeRoute) return;
     const target = activeRoute.targetFares?.[activeCabin];
@@ -234,7 +280,8 @@ export const App: React.FC = () => {
       const effectiveCurrentPrice = effPoints[0] || activeRoute.currentPrice;
       if (effectiveCurrentPrice <= target) {
         const isCelebrated =
-          typeof activeRoute.isTargetHitCelebrated === 'object' && activeRoute.isTargetHitCelebrated !== null
+          typeof activeRoute.isTargetHitCelebrated === 'object' &&
+          activeRoute.isTargetHitCelebrated !== null
             ? (activeRoute.isTargetHitCelebrated as Partial<Record<CabinClass, boolean>>)[activeCabin]
             : false;
 
@@ -249,7 +296,8 @@ export const App: React.FC = () => {
                 ? {
                     ...r,
                     isTargetHitCelebrated: {
-                      ...(typeof r.isTargetHitCelebrated === 'object' && r.isTargetHitCelebrated !== null
+                      ...(typeof r.isTargetHitCelebrated === 'object' &&
+                      r.isTargetHitCelebrated !== null
                         ? r.isTargetHitCelebrated
                         : {}),
                       [activeCabin]: true,
@@ -277,23 +325,37 @@ export const App: React.FC = () => {
   const [isLivePullModalOpen, setIsLivePullModalOpen] = useState(false);
   const [isFlightSpecsModalOpen, setIsFlightSpecsModalOpen] = useState(false);
   const [isBrunophesyInputsModalOpen, setIsBrunophesyInputsModalOpen] = useState(false);
+  const [isGAgentSyncModalOpen, setIsGAgentSyncModalOpen] = useState(false);
+  const [gAgentModalInitialTab, setGAgentModalInitialTab] = useState<'poohtrax' | 'archive'>('poohtrax');
   const [isPullingLiveFare, setIsPullingLiveFare] = useState(false);
 
-  // Server Posture & Live Pull Cache State (Proposal #4: Full-Market Capture default ON)
-  const [serverMode, setServerMode] = useState<'live' | 'fixture' | 'offline'>('fixture');
+  // 3-API Waterfall & Cache State
+  const [waterfallStatus, setWaterfallStatus] = useState<WaterfallStatusInfo | null>(null);
+  const [preferredProvider, setPreferredProvider] = useState<ProviderPreference>('auto');
+  const [allowIgnavReserve, setAllowIgnavReserve] = useState<boolean>(false);
   const [livePullCacheInfo, setLivePullCacheInfo] = useState<CacheCheckInfo | null>(null);
   const [forceRefreshPull, setForceRefreshPull] = useState<boolean>(false);
   const [fullMarketCapture, setFullMarketCapture] = useState<boolean>(true);
 
-  // Proposal #1: Single-Read Scrooge Grotto Observations Cache (feeds Star Command, Tikimetry, Vault, Brunophesy)
+  // Single-Read Scrooge Grotto Observations Cache
   const [vaultObservations, setVaultObservations] = useState<MarketObservation[]>(() =>
     getLocalObservations()
   );
 
-  // Scrooge Grotto (Firebase) & IGDAV Telemetry State
+  // G-Agent Health State (Light #1)
+  const [gAgentHealth, setGAgentHealth] = useState<GAgentHealthInfo>(() => ({
+    status: gAgentPoohtraxId ? 'checking' : 'unlinked',
+    sheetId: gAgentPoohtraxId,
+    latencyMs: null,
+    checkedAt: null,
+    latestPullAt: null,
+    pendingNewPulls: 0,
+    rowCount: 0,
+  }));
+
+  // Star Command (Firebase Firestore) State (Light #4)
   const [dbStatus, setDbStatus] = useState<'connected' | 'checking' | 'disconnected'>('checking');
 
-  // Military timestamp helper: MMM DD, YYYY and HH:MM:SS [TZ]
   const formatMilitaryTimestamp = (d = new Date()): string => {
     try {
       const datePart = d.toLocaleDateString('en-US', {
@@ -317,11 +379,7 @@ export const App: React.FC = () => {
   const [lastDbSync, setLastDbSync] = useState<string>('Connecting to Star Command...');
   const [archiveCount, setArchiveCount] = useState<number | null>(null);
   const [tronminalSynced, setTronminalSynced] = useState<boolean>(false);
-  const [ignavHealth, setIgnavHealth] = useState<'checking' | 'online' | 'offline'>('checking');
-  const [ignavLatencyMs, setIgnavLatencyMs] = useState<number | null>(null);
-  const [ignavCheckedAt, setIgnavCheckedAt] = useState<string | null>(null);
 
-  // Helper to stamp confirmed Firestore sync honestly
   const markCloudSyncSuccess = () => {
     const nowFormatted = formatMilitaryTimestamp(new Date());
     setDbStatus('connected');
@@ -329,61 +387,157 @@ export const App: React.FC = () => {
     localStorage.setItem('faretasmic_last_db_sync', nowFormatted);
   };
 
-  // 1. Real 0-credit Ignav upstream /api/health ping + mode detection (boot + 60s heartbeat + click-to-reping)
-  const checkIgnavStatus = async (forceRefresh = false, showFeedback = false) => {
-    if (forceRefresh) {
-      setIgnavHealth('checking');
+  // Helper to sync complete v6 telemetry state to Firestore tronminal/telemetry
+  const syncTelemetryToCloud = async (overrides?: {
+    serpapiFetches?: number;
+    scrappaFetches?: number;
+    ignavFetches?: number;
+    lastMonthlyResetYm?: string;
+    isShieldEnabled?: boolean;
+    lockThreshold?: number;
+    gAgentPoohtraxId?: string;
+    gAgentGrottoId?: string;
+    lastGAgentSyncAt?: string;
+    lastArchiveAuditAt?: string;
+  }) => {
+    const nextSerp = overrides?.serpapiFetches ?? serpapiFetches;
+    const nextScrappa = overrides?.scrappaFetches ?? scrappaFetches;
+    const nextIgnav = overrides?.ignavFetches ?? ignavFetches;
+    const nextYm = overrides?.lastMonthlyResetYm ?? lastMonthlyResetYm;
+    const nextShield = overrides?.isShieldEnabled ?? isShieldEnabled;
+    const nextThreshold = overrides?.lockThreshold ?? lockThreshold;
+    const nextPoohtraxId = overrides?.gAgentPoohtraxId ?? gAgentPoohtraxId;
+    const nextGrottoId = overrides?.gAgentGrottoId ?? gAgentGrottoId;
+    const nextGAgentSyncAt = overrides?.lastGAgentSyncAt ?? lastGAgentSyncAt ?? undefined;
+    const nextArchiveAuditAt = overrides?.lastArchiveAuditAt ?? lastArchiveAuditAt ?? undefined;
+
+    const ok = await saveCloudTelemetrySettings({
+      apiFetches: nextSerp + nextScrappa,
+      serpapiFetches: nextSerp,
+      scrappaFetches: nextScrappa,
+      ignavFetches: nextIgnav,
+      lastMonthlyResetYm: nextYm,
+      isShieldEnabled: nextShield,
+      lockThreshold: nextThreshold,
+      gAgentPoohtraxId: nextPoohtraxId,
+      gAgentGrottoId: nextGrottoId,
+      lastGAgentSyncAt: nextGAgentSyncAt,
+      lastArchiveAuditAt: nextArchiveAuditAt,
+    });
+    if (ok) {
+      setTronminalSynced(true);
+      markCloudSyncSuccess();
+    } else {
+      setTronminalSynced(false);
+      setDbStatus('disconnected');
+      setLastDbSync('Settings sync failed — Local Backup');
     }
+  };
+
+  // ============================================================================
+  // 1. G-AGENT LIGHTWEIGHT PING (BOOT + AFTER COMMIT + SHEET CHANGE)
+  // ============================================================================
+  const pingGAgentSheet = async (
+    sheetIdToPing: string,
+    currentObs: MarketObservation[],
+    forceRefresh = false
+  ) => {
+    const cleanId = sheetIdToPing.trim();
+    if (!cleanId) {
+      setGAgentHealth({
+        status: 'unlinked',
+        sheetId: '',
+        latencyMs: null,
+        checkedAt: null,
+        latestPullAt: null,
+        pendingNewPulls: 0,
+        rowCount: 0,
+      });
+      return;
+    }
+
+    setGAgentHealth((prev) => ({ ...prev, status: 'checking', sheetId: cleanId }));
+
     try {
-      const url = forceRefresh ? '/api/ignav/status?refresh=1' : '/api/ignav/status';
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`Status ${res.status}`);
-      const info = await res.json();
+      const resp = await fetch('/api/g-agent/ping', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sheetId: cleanId, forceRefresh }),
+      });
+      const json = await resp.json();
+      if (!resp.ok || !json.ok) {
+        throw new Error(json.error || `HTTP ${resp.status}`);
+      }
 
-      const mode: 'live' | 'fixture' = info.mode === 'live' ? 'live' : 'fixture';
-      const isOnline = Boolean(info.upstreamOnline);
-      const latency = typeof info.latencyMs === 'number' ? info.latencyMs : null;
-      const checkedLabel = formatMilitaryTimestamp(new Date());
-
-      setServerMode(mode);
-      setIgnavHealth(isOnline ? 'online' : 'offline');
-      setIgnavLatencyMs(latency);
-      setIgnavCheckedAt(checkedLabel);
-
-      if (showFeedback) {
-        const left = Math.max(0, APP_CONFIG.MAXIMUM_FREE_TIER_MONTHLY_CALLS - apiFetches);
-        const modeTxt = mode === 'live' ? 'Live Armed' : 'Sandbox Mode';
-        if (isOnline) {
-          showToast(
-            `🟢 Ignav Online${latency !== null ? ` (${latency}ms)` : ''} • ${modeTxt} • ${left}/${APP_CONFIG.MAXIMUM_FREE_TIER_MONTHLY_CALLS} Left (0 Credits)`
-          );
-        } else {
-          showToast(
-            `🔴 Ignav Unreachable${info.error ? ` (${info.error})` : ''} • ${left}/${APP_CONFIG.MAXIMUM_FREE_TIER_MONTHLY_CALLS} Left (0 Credits)`
-          );
+      const existingIds = new Set(currentObs.map((o) => o.id));
+      const existingSigs = new Set<string>();
+      for (const o of currentObs) {
+        if (o.timestampNominal) {
+          if (o.poohtraxId) existingSigs.add(`${o.timestampNominal}|${o.poohtraxId}`);
+          if (o.agentRouteId) existingSigs.add(`${o.timestampNominal}|${o.agentRouteId}`);
         }
       }
-    } catch (err) {
-      console.warn('[Ignav Status Check Failed]:', err);
-      setServerMode('offline');
-      setIgnavHealth('offline');
-      setIgnavLatencyMs(null);
-      setIgnavCheckedAt(formatMilitaryTimestamp(new Date()));
-      if (showFeedback) {
-        showToast('🔴 Ignav proxy unreachable — check server connection.');
+      const signatures: string[] = Array.isArray(json.runSignatures) ? json.runSignatures : [];
+      let pendingNewPulls = 0;
+      for (const sig of signatures) {
+        const [tsNom, trackKey] = sig.split('|');
+        if (tsNom && trackKey) {
+          const expectedId = buildGAgentObservationId(trackKey, tsNom);
+          if (!existingIds.has(expectedId) && !existingSigs.has(sig)) {
+            pendingNewPulls++;
+          }
+        }
       }
+
+      setGAgentHealth({
+        status: pendingNewPulls > 0 ? 'updates_ready' : 'synced',
+        sheetId: cleanId,
+        latencyMs: typeof json.latencyMs === 'number' ? json.latencyMs : null,
+        checkedAt: json.checkedAt || new Date().toISOString(),
+        latestPullAt: json.latestTimestamp || null,
+        pendingNewPulls,
+        rowCount: Number(json.rowCount) || 0,
+      });
+    } catch (err: any) {
+      setGAgentHealth({
+        status: 'offline',
+        sheetId: cleanId,
+        latencyMs: null,
+        checkedAt: new Date().toISOString(),
+        latestPullAt: null,
+        pendingNewPulls: 0,
+        rowCount: 0,
+        error: err?.message || 'Sheet unreachable',
+      });
+    }
+  };
+
+  // ============================================================================
+  // 2. 3-API WATERFALL STATUS POLL (0-CREDIT)
+  // ============================================================================
+  const checkWaterfallStatus = async (forceRefresh = false) => {
+    try {
+      const url = forceRefresh ? '/api/waterfall/status?refresh=1' : '/api/waterfall/status';
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const info: WaterfallStatusInfo = await res.json();
+      setWaterfallStatus(info);
+    } catch (err) {
+      console.warn('[Waterfall Status Check Failed]:', err);
     }
   };
 
   useEffect(() => {
-    checkIgnavStatus(false, false);
+    checkWaterfallStatus(false);
     const interval = setInterval(() => {
-      checkIgnavStatus(false, false);
+      checkWaterfallStatus(false);
     }, 60_000);
     return () => clearInterval(interval);
   }, []);
 
-  // 2. Star Command — Always-active Firestore hydration (boot + click-to-re-sync + passive 60s heartbeat)
+  // ============================================================================
+  // 3. STAR COMMAND FIRESTORE HYDRATION + 1ST-OF-MONTH AUTO-RESET + G-AGENT PING
+  // ============================================================================
   const hydrateFromFirestore = async (showFeedback = false) => {
     setDbStatus('checking');
     setLastDbSync('Syncing Star Command...');
@@ -394,26 +548,83 @@ export const App: React.FC = () => {
         setDbStatus('disconnected');
         setTronminalSynced(false);
         setLastDbSync('Firestore Offline — Local Mirror');
+        pingGAgentSheet(gAgentPoohtraxId, vaultObservations, false);
         if (showFeedback) {
           showToast('🔴 Star Command unreachable — operating on local mirror.');
         }
         return;
       }
 
-      // 1. Hydrate Tronminal (API counter + Fetch Shield)
+      const currentYm = getCurrentYearMonth();
+      let resolvedPoohtraxId = gAgentPoohtraxId;
+
+      // 1. Hydrate Tronminal (3-API counters, Sheet IDs, Shield, 1st-of-month auto-reset)
       const telemetryRes = await loadCloudTelemetrySettings();
       let isTronminalOk = false;
       if (telemetryRes.ok) {
         if (telemetryRes.settings) {
-          setApiFetches(telemetryRes.settings.apiFetches);
-          setIsShieldEnabled(telemetryRes.settings.isShieldEnabled);
-          setLockThreshold(telemetryRes.settings.lockThreshold);
+          const s = telemetryRes.settings;
+          const storedYm = s.lastMonthlyResetYm || currentYm;
+          const needsMonthlyReset = storedYm !== currentYm;
+
+          const nextSerp = needsMonthlyReset ? 0 : (s.serpapiFetches ?? 0);
+          const nextScrappa = needsMonthlyReset ? 0 : (s.scrappaFetches ?? 0);
+          // Ignav NEVER resets (one-time rainy-day reserve)
+          const nextIgnav = s.ignavFetches ?? s.apiFetches ?? 0;
+          const nextPoohtraxId = s.gAgentPoohtraxId || APP_CONFIG.DEFAULT_G_AGENT_POOHTRAX_ID;
+          const nextGrottoId = s.gAgentGrottoId || APP_CONFIG.DEFAULT_G_AGENT_GROTTO_ID;
+          const nextThreshold =
+            s.lockThreshold > APP_CONFIG.MONTHLY_RECURRING_BACKUP_POOL
+              ? APP_CONFIG.DEFAULT_FAILSAFE_LOCKOUT_CALLS
+              : s.lockThreshold;
+
+          resolvedPoohtraxId = nextPoohtraxId;
+
+          setSerpapiFetches(nextSerp);
+          setScrappaFetches(nextScrappa);
+          setIgnavFetches(nextIgnav);
+          setLastMonthlyResetYm(currentYm);
+          setIsShieldEnabled(s.isShieldEnabled);
+          setLockThreshold(nextThreshold);
+          setGAgentPoohtraxId(nextPoohtraxId);
+          setGAgentGrottoId(nextGrottoId);
+          if (s.lastGAgentSyncAt) {
+            setLastGAgentSyncAt(s.lastGAgentSyncAt);
+            localStorage.setItem('faretasmic_last_gagent_sync', s.lastGAgentSyncAt);
+          }
+          if (s.lastArchiveAuditAt) {
+            setLastArchiveAuditAt(s.lastArchiveAuditAt);
+            localStorage.setItem('faretasmic_last_archive_audit', s.lastArchiveAuditAt);
+          }
+
+          // Persist v6 defaults / monthly reset back to Tronminal if needed
+          if (needsMonthlyReset || !s.gAgentPoohtraxId || !s.gAgentGrottoId) {
+            await saveCloudTelemetrySettings({
+              apiFetches: nextSerp + nextScrappa,
+              serpapiFetches: nextSerp,
+              scrappaFetches: nextScrappa,
+              ignavFetches: nextIgnav,
+              lastMonthlyResetYm: currentYm,
+              isShieldEnabled: s.isShieldEnabled,
+              lockThreshold: nextThreshold,
+              gAgentPoohtraxId: nextPoohtraxId,
+              gAgentGrottoId: nextGrottoId,
+              lastGAgentSyncAt: s.lastGAgentSyncAt,
+              lastArchiveAuditAt: s.lastArchiveAuditAt,
+            });
+          }
           isTronminalOk = true;
         } else {
           isTronminalOk = await saveCloudTelemetrySettings({
-            apiFetches,
+            apiFetches: serpapiFetches + scrappaFetches,
+            serpapiFetches,
+            scrappaFetches,
+            ignavFetches,
+            lastMonthlyResetYm: currentYm,
             isShieldEnabled,
             lockThreshold,
+            gAgentPoohtraxId,
+            gAgentGrottoId,
           });
         }
       }
@@ -437,16 +648,21 @@ export const App: React.FC = () => {
         }
       }
 
-      // 3. Single-Read Scrooge Grotto Hydration (powers Star Command count + Tikimetry + Vault + Brunophesy)
+      // 3. Single-Read Scrooge Grotto Hydration
       const vaultRes = await loadCloudVaultObservations(500);
       setVaultObservations(vaultRes.observations);
       setArchiveCount(vaultRes.observations.length);
+
+      // 4. Lightweight G-Agent Sheet ping right after Vault hydrates so Light #1 accurately counts new pulls!
+      pingGAgentSheet(resolvedPoohtraxId, vaultRes.observations, false);
 
       if (routesRes.ok && isTronminalOk && vaultRes.ok) {
         markCloudSyncSuccess();
         if (showFeedback) {
           showToast(
-            `🟢 Star Command Synced • Archive: ${vaultRes.observations.length} ${vaultRes.observations.length === 1 ? 'pull' : 'pulls'} • Active: ${activeCount} ${activeCount === 1 ? 'trip' : 'trips'} • Tronminal: OK`
+            `🟢 Star Command Synced • Archive: ${vaultRes.observations.length} ${
+              vaultRes.observations.length === 1 ? 'pull' : 'pulls'
+            } • Active: ${activeCount} ${activeCount === 1 ? 'trip' : 'trips'} • Tronminal: OK`
           );
         }
       } else {
@@ -469,10 +685,8 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     let active = true;
-
     hydrateFromFirestore(false);
 
-    // Passive 60-second heartbeat to keep Star Command light honest without burning collection reads
     const heartbeat = setInterval(async () => {
       const ok = await testFirestoreConnection();
       if (!active) return;
@@ -490,7 +704,6 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Helper to sync a route update to Firestore honestly
   const syncRouteToCloud = async (routeToSave: Route) => {
     const ok = await saveCloudRoute(routeToSave);
     if (ok) {
@@ -501,28 +714,275 @@ export const App: React.FC = () => {
     }
   };
 
-  // Helper to sync Shield & token counter to Firestore honestly
-  const syncTelemetryToCloud = async (nextFetches: number, nextShield: boolean, nextThreshold: number) => {
-    const ok = await saveCloudTelemetrySettings({
-      apiFetches: nextFetches,
-      isShieldEnabled: nextShield,
-      lockThreshold: nextThreshold,
-    });
-    if (ok) {
-      setTronminalSynced(true);
-      markCloudSyncSuccess();
-    } else {
-      setTronminalSynced(false);
-      setDbStatus('disconnected');
-      setLastDbSync('Settings sync failed — Local Backup');
-    }
+  // ============================================================================
+  // v6 POOH RENAME HANDLER (Saves to Firestore poohtrax & protects from G-Agent overwrite)
+  // ============================================================================
+  const handleRenameRoute = (routeId: string, newTag: string) => {
+    const cleaned = newTag.trim().slice(0, 120);
+    if (!cleaned) return;
+    const target = routes.find((r) => r.id === routeId);
+    if (!target) return;
+
+    const updatedRoute: Route = {
+      ...target,
+      tag: cleaned,
+      customNamed: true,
+      updatedAt: new Date().toISOString(),
+    };
+    setRoutes((prev) => prev.map((r) => (r.id === routeId ? updatedRoute : r)));
+    syncRouteToCloud(updatedRoute);
+    showToast(`✏️ Renamed Pooh to "${cleaned}"`);
   };
 
-  // Helper to build consistent Ignav search/cache payload including all optional fields & Proposal #4 toggle
-  const buildIgnavPayload = (
+  // ============================================================================
+  // v6 G-AGENT POOHTRAX COMMIT HANDLER (Preview-Before-Commit -> Firestore)
+  // ============================================================================
+  const handleCommitPoohtraxSync = async (payload: GAgentCommitPayload) => {
+    const {
+      plan,
+      selectedNewAgentRouteIds,
+      customNamesByAgentRouteId,
+      selectedAutoLinkRouteIds,
+      selectedTripNameUpdateRouteIds,
+      selectedRetireRouteIds,
+    } = payload;
+
+    const nowIso = new Date().toISOString();
+
+    // 1. Upsert all new & updated daily observations into Scrooge Grotto
+    const obsToWrite = [...plan.newObservations, ...plan.updatedObservations];
+    const writtenRecords: MarketObservation[] = [];
+    let cloudFailures = 0;
+
+    for (const obs of obsToWrite) {
+      const res = await upsertGAgentObservation(obs);
+      writtenRecords.push(res.record);
+      if (!res.syncedToCloud) cloudFailures++;
+    }
+
+    // Merge into local vaultObservations cache immediately
+    const mergedMap = new Map<string, MarketObservation>();
+    for (const o of vaultObservations) mergedMap.set(o.id, o);
+    for (const r of writtenRecords) mergedMap.set(r.id, r);
+    const nextVaultObs = Array.from(mergedMap.values()).sort((a, b) =>
+      (b.observedAt || b.createdAt || '').localeCompare(a.observedAt || a.createdAt || '')
+    );
+    setVaultObservations(nextVaultObs);
+    setArchiveCount(nextVaultObs.length);
+
+    // 2. Apply Two-Way Pooh Lifecycle Updates (Create new, Auto-Link, Refresh linked + trip_name updates, Retire checked)
+    const selectedNewSet = new Set(selectedNewAgentRouteIds);
+    const selectedLinkSet = new Set(selectedAutoLinkRouteIds);
+    const selectedNameUpdateSet = new Set(selectedTripNameUpdateRouteIds || []);
+    const selectedRetireSet = new Set(selectedRetireRouteIds);
+    const nameUpdateByRouteId = new Map(
+      plan.tripNameUpdates.map((u) => [u.existingRoute.id, u])
+    );
+
+    let nextRoutes = [...routes];
+    const routesToSaveCloud: Route[] = [];
+
+    // 2a. Auto-link manual Poohs (NEVER overwrite custom tag, targets, notes, airlines!)
+    for (const al of plan.autoLinkRoutes) {
+      if (!selectedLinkSet.has(al.existingRoute.id)) continue;
+      const latestObs =
+        plan.latestObservationByAgentRoute[al.primaryKey] ||
+        plan.latestObservationByAgentRoute[al.agentRouteId];
+      const obsForRoute = nextVaultObs
+        .filter(
+          (o) =>
+            (al.poohtraxId && o.poohtraxId === al.poohtraxId) ||
+            o.agentRouteId === al.agentRouteId
+        )
+        .sort((a, b) => a.observedAt.localeCompare(b.observedAt));
+
+      nextRoutes = nextRoutes.map((r) => {
+        if (r.id !== al.existingRoute.id) return r;
+        const updated: Route = {
+          ...r,
+          trackingSource: 'agent',
+          poohtraxId: al.poohtraxId || r.poohtraxId,
+          agentRouteId: al.agentRouteId,
+          lastSheetTripName: al.sheetTripName || r.lastSheetTripName,
+          travelWindow: al.travelWindow || r.travelWindow,
+          lastAgentPullAt: latestObs?.observedAt || nowIso,
+          ...(latestObs
+            ? {
+                currentPrice: Math.round(latestObs.observedLowestFare),
+                latestTopOffers: latestObs.topOffers,
+                latestMarketStats: latestObs.marketStats,
+                latestPullAt: latestObs.observedAt,
+                dataPoints:
+                  obsForRoute.length > 0
+                    ? obsForRoute.map((o) => Math.round(o.observedLowestFare))
+                    : r.dataPoints,
+                latestNote: `🤖 G-Agent Synced: $${Math.round(latestObs.observedLowestFare)} ${latestObs.currency} (${latestObs.carrierCode} ${latestObs.flightNumber})`,
+              }
+            : {}),
+          updatedAt: nowIso,
+        };
+        routesToSaveCloud.push(updated);
+        return updated;
+      });
+    }
+
+    // 2b. Refresh already-linked G-Agent Poohs (and apply approved sheet trip_name updates!)
+    let renamedCount = 0;
+    for (const linkedId of plan.linkedActiveRouteIds) {
+      const existing = nextRoutes.find((r) => r.id === linkedId);
+      if (!existing) continue;
+      const trackKey = existing.poohtraxId || existing.agentRouteId;
+      if (!trackKey) continue;
+      const latestObs =
+        plan.latestObservationByAgentRoute[trackKey] ||
+        (existing.agentRouteId ? plan.latestObservationByAgentRoute[existing.agentRouteId] : undefined);
+      if (!latestObs) continue;
+
+      const obsForRoute = nextVaultObs
+        .filter(
+          (o) =>
+            (existing.poohtraxId && o.poohtraxId === existing.poohtraxId) ||
+            (latestObs.poohtraxId && o.poohtraxId === latestObs.poohtraxId) ||
+            (existing.agentRouteId && o.agentRouteId === existing.agentRouteId)
+        )
+        .sort((a, b) => a.observedAt.localeCompare(b.observedAt));
+
+      const nameUpdate = nameUpdateByRouteId.get(linkedId);
+      const shouldApplySheetName = Boolean(nameUpdate && selectedNameUpdateSet.has(linkedId));
+      if (shouldApplySheetName) renamedCount++;
+
+      nextRoutes = nextRoutes.map((r) => {
+        if (r.id !== linkedId) return r;
+        const updated: Route = {
+          ...r,
+          tag: shouldApplySheetName && nameUpdate ? nameUpdate.newSheetName : r.tag,
+          customNamed: shouldApplySheetName ? false : r.customNamed,
+          poohtraxId: latestObs.poohtraxId || r.poohtraxId,
+          agentRouteId: latestObs.agentRouteId || r.agentRouteId,
+          lastSheetTripName: nameUpdate
+            ? nameUpdate.newSheetName
+            : latestObs.tripName || r.lastSheetTripName,
+          travelWindow: latestObs.travelWindow || r.travelWindow,
+          currentPrice: Math.round(latestObs.observedLowestFare),
+          dataPoints:
+            obsForRoute.length > 0
+              ? obsForRoute.map((o) => Math.round(o.observedLowestFare))
+              : r.dataPoints,
+          cabinAnchors: {
+            ...(r.cabinAnchors || {}),
+            [latestObs.cabin]: Math.round(latestObs.observedLowestFare),
+          },
+          latestTopOffers: latestObs.topOffers,
+          latestMarketStats: latestObs.marketStats,
+          latestPullAt: latestObs.observedAt,
+          lastAgentPullAt: latestObs.observedAt,
+          latestNote: latestObs.googleFlightInsight
+            ? `🤖 G-Agent: ${latestObs.googleFlightInsight.slice(0, 240)}`
+            : `🤖 G-Agent: $${Math.round(latestObs.observedLowestFare)} ${latestObs.currency} (${latestObs.carrierCode} ${latestObs.flightNumber})`,
+          updatedAt: nowIso,
+        };
+        routesToSaveCloud.push(updated);
+        return updated;
+      });
+    }
+
+    // 2c. Create selected ✨ New Poohs with sheet trip_name or user-edited names!
+    let firstCreatedId: string | null = null;
+    for (const nr of plan.newRoutes) {
+      if (!selectedNewSet.has(nr.primaryKey)) continue;
+      const chosenName = customNamesByAgentRouteId[nr.primaryKey] || nr.suggestedTag;
+      const obsForRoute = plan.allGroupedObservations.filter(
+        (o) => (o.poohtraxId || o.agentRouteId) === nr.primaryKey
+      );
+      const newRoute = createRouteFromDiscoveredPooh(nr, chosenName, obsForRoute);
+      nextRoutes = [newRoute, ...nextRoutes.filter((r) => r.id !== newRoute.id)];
+      routesToSaveCloud.push(newRoute);
+      if (!firstCreatedId) firstCreatedId = newRoute.id;
+    }
+
+    // 2d. Untrack any explicitly checked retired Poohs
+    if (selectedRetireSet.size > 0) {
+      nextRoutes = nextRoutes.filter((r) => !selectedRetireSet.has(r.id));
+      await Promise.all(Array.from(selectedRetireSet).map((id) => deleteCloudRoute(id)));
+    }
+
+    setRoutes(nextRoutes);
+    if (firstCreatedId) {
+      setSelectedRouteId(firstCreatedId);
+    }
+
+    // Persist route updates + lastGAgentSyncAt to Firestore
+    await Promise.all(routesToSaveCloud.map((r) => saveCloudRoute(r)));
+    setLastGAgentSyncAt(nowIso);
+    localStorage.setItem('faretasmic_last_gagent_sync', nowIso);
+    await syncTelemetryToCloud({ lastGAgentSyncAt: nowIso });
+
+    // Update Star Command + G-Agent Light #1 immediately
+    if (cloudFailures === 0) {
+      markCloudSyncSuccess();
+    }
+    await pingGAgentSheet(gAgentPoohtraxId, nextVaultObs, false);
+
+    showToast(
+      `🤖 G-Agent Synced! +${plan.newObservations.length} daily pull(s)${
+        selectedNewSet.size > 0 ? ` • +${selectedNewSet.size} new Pooh` : ''
+      }${selectedLinkSet.size > 0 ? ` • ${selectedLinkSet.size} auto-linked` : ''}${
+        renamedCount > 0 ? ` • ${renamedCount} renamed from sheet` : ''
+      }`
+    );
+  };
+
+  // ============================================================================
+  // v6 SCROOGE GROTTO ARCHIVE RECONCILIATION HANDLER (ADDITIVE ONLY)
+  // ============================================================================
+  const handleCommitArchiveReconcile = async (plan: ArchiveReconcilePlan) => {
+    const nowIso = new Date().toISOString();
+    const toWrite: MarketObservation[] = [
+      ...plan.missingObservations,
+      ...plan.editedObservations.map((e) => e.incoming),
+    ];
+
+    const writtenRecords: MarketObservation[] = [];
+    for (const obs of toWrite) {
+      const res = await upsertGAgentObservation(obs);
+      writtenRecords.push(res.record);
+    }
+
+    const mergedMap = new Map<string, MarketObservation>();
+    for (const o of vaultObservations) mergedMap.set(o.id, o);
+    for (const r of writtenRecords) mergedMap.set(r.id, r);
+    const nextVaultObs = Array.from(mergedMap.values()).sort((a, b) =>
+      (b.observedAt || b.createdAt || '').localeCompare(a.observedAt || a.createdAt || '')
+    );
+
+    setVaultObservations(nextVaultObs);
+    setArchiveCount(nextVaultObs.length);
+    setLastArchiveAuditAt(nowIso);
+    localStorage.setItem('faretasmic_last_archive_audit', nowIso);
+    await syncTelemetryToCloud({ lastArchiveAuditAt: nowIso });
+    markCloudSyncSuccess();
+
+    showToast(
+      `🔍 Scrooge Grotto Reconciled! +${plan.missingObservations.length} restored • ${plan.editedObservations.length} updated (0 API rows deleted)`
+    );
+  };
+
+  // ============================================================================
+  // 3-API WATERFALL LIVE SPOT-CHECK PAYLOAD & CACHE CHECK
+  // ============================================================================
+  const getShieldSkippedProviders = (): ApiBackupProvider[] => {
+    const skips: ApiBackupProvider[] = [];
+    if (serpapiFetches >= APP_CONFIG.SERPAPI_MONTHLY_LIMIT) skips.push('serpapi');
+    if (scrappaFetches >= APP_CONFIG.SCRAPPA_MONTHLY_LIMIT) skips.push('scrappa');
+    return skips;
+  };
+
+  const buildWaterfallPayload = (
     route: Route,
     cabin: CabinClass,
     fullMarket: boolean,
+    providerPref: ProviderPreference,
+    ignavApproved: boolean,
     forceRefresh?: boolean
   ) => ({
     origin: route.origin,
@@ -530,6 +990,7 @@ export const App: React.FC = () => {
     depDate: route.depDate,
     retDate: route.retDate,
     tripType: route.tripType,
+    currency: route.currency,
     cabin,
     pax: route.pax,
     children: route.children || 0,
@@ -543,41 +1004,65 @@ export const App: React.FC = () => {
     timeOfDay: route.timeOfDay,
     returnTimeOfDay: route.returnTimeOfDay,
     fullMarketCapture: fullMarket,
+    preferredProvider: providerPref,
+    skipProviders: getShieldSkippedProviders(),
+    allowIgnavReserve: ignavApproved,
     ...(forceRefresh !== undefined ? { forceRefresh } : {}),
   });
 
-  const runLivePullCacheCheck = async (route: Route, cabin: CabinClass, fullMarket: boolean) => {
+  const runLivePullCacheCheck = async (
+    route: Route,
+    cabin: CabinClass,
+    fullMarket: boolean,
+    providerPref: ProviderPreference,
+    ignavApproved: boolean
+  ) => {
     setLivePullCacheInfo(null);
     try {
-      const res = await fetch('/api/ignav/cache/check', {
+      const res = await fetch('/api/waterfall/cache/check', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildIgnavPayload(route, cabin, fullMarket)),
+        body: JSON.stringify(
+          buildWaterfallPayload(route, cabin, fullMarket, providerPref, ignavApproved)
+        ),
       });
       if (res.ok) {
         const info: CacheCheckInfo = await res.json();
         setLivePullCacheInfo(info);
-        if (info.mode === 'live' || info.mode === 'fixture') {
-          setServerMode(info.mode);
-        }
       }
     } catch {
       // Non-blocking pre-check
     }
   };
 
-  // Open Live Pull Confirmation Modal with zero-credit 15-min cache pre-check
   const handleOpenLivePullModal = async () => {
     if (!activeRoute) return;
     setForceRefreshPull(false);
+    setPreferredProvider('auto');
+    setAllowIgnavReserve(false); // Always reset Ignav Guard to unchecked!
     setIsLivePullModalOpen(true);
-    await runLivePullCacheCheck(activeRoute, activeCabin, fullMarketCapture);
+    await runLivePullCacheCheck(activeRoute, activeCabin, fullMarketCapture, 'auto', false);
   };
 
   const handleToggleFullMarketCapture = (nextVal: boolean) => {
     setFullMarketCapture(nextVal);
     if (isLivePullModalOpen && activeRoute) {
-      runLivePullCacheCheck(activeRoute, activeCabin, nextVal);
+      runLivePullCacheCheck(activeRoute, activeCabin, nextVal, preferredProvider, allowIgnavReserve);
+    }
+  };
+
+  const handleChangePreferredProvider = (nextProv: ProviderPreference) => {
+    setPreferredProvider(nextProv);
+    setAllowIgnavReserve(false);
+    if (isLivePullModalOpen && activeRoute) {
+      runLivePullCacheCheck(activeRoute, activeCabin, fullMarketCapture, nextProv, false);
+    }
+  };
+
+  const handleToggleAllowIgnavReserve = (nextVal: boolean) => {
+    setAllowIgnavReserve(nextVal);
+    if (isLivePullModalOpen && activeRoute) {
+      runLivePullCacheCheck(activeRoute, activeCabin, fullMarketCapture, preferredProvider, nextVal);
     }
   };
 
@@ -600,15 +1085,18 @@ export const App: React.FC = () => {
     isFlightHistoryModalOpen ||
     isLivePullModalOpen ||
     isFlightSpecsModalOpen ||
-    isBrunophesyInputsModalOpen;
+    isBrunophesyInputsModalOpen ||
+    isGAgentSyncModalOpen;
 
   useEffect(() => {
     document.body.classList.toggle('modal-open', isAnyModalOpen);
   }, [isAnyModalOpen]);
 
-  // Calculations
-  const callsRemaining = APP_CONFIG.MAXIMUM_FREE_TIER_MONTHLY_CALLS - apiFetches;
-  const maxMonitors = Math.max(0, Math.floor(callsRemaining / (2 * 30 + 14)));
+  // Light #2 Calculations: Exclude 🤖 G-Agent Poohs from monthly 750-credit backup API capacity!
+  const agentTripsCount = routes.filter((r) => r.trackingSource === 'agent').length;
+  const apiTripsCount = routes.length - agentTripsCount;
+  const callsRemaining = Math.max(0, APP_CONFIG.MONTHLY_RECURRING_BACKUP_POOL - apiFetches);
+  const maxMonitors = Math.max(1, Math.floor(callsRemaining / (2 * 30 + 14)));
 
   // Actions
   const handleSelectTheme = (themeId: ThemeId | 'random') => {
@@ -621,7 +1109,6 @@ export const App: React.FC = () => {
     }
     setActiveTheme(chosen);
 
-    // Trigger theatrical theme transition sweep
     if (themeTransitionTimeoutRef.current) {
       clearTimeout(themeTransitionTimeoutRef.current);
     }
@@ -631,30 +1118,38 @@ export const App: React.FC = () => {
     }, 550);
   };
 
-  const handleSaveSettings = (
-    threshold: number,
-    shieldEnabled: boolean,
-    syncedFetches?: number
-  ) => {
-    const nextFetches =
-      syncedFetches !== undefined
-        ? Math.min(APP_CONFIG.MAXIMUM_FREE_TIER_MONTHLY_CALLS, Math.max(0, syncedFetches))
-        : apiFetches;
-    setLockThreshold(threshold);
-    setIsShieldEnabled(shieldEnabled);
-    if (syncedFetches !== undefined) {
-      setApiFetches(nextFetches);
-    }
+  const handleSaveSettings = (payload: SettingsSavePayload) => {
+    setLockThreshold(payload.lockThreshold);
+    setIsShieldEnabled(payload.isShieldEnabled);
+    setSerpapiFetches(payload.serpapiFetches);
+    setScrappaFetches(payload.scrappaFetches);
+    setIgnavFetches(payload.ignavFetches);
+    setGAgentPoohtraxId(payload.gAgentPoohtraxId);
+    setGAgentGrottoId(payload.gAgentGrottoId);
     setIsSettingsModalOpen(false);
-    syncTelemetryToCloud(nextFetches, shieldEnabled, threshold);
+
+    syncTelemetryToCloud({
+      serpapiFetches: payload.serpapiFetches,
+      scrappaFetches: payload.scrappaFetches,
+      ignavFetches: payload.ignavFetches,
+      isShieldEnabled: payload.isShieldEnabled,
+      lockThreshold: payload.lockThreshold,
+      gAgentPoohtraxId: payload.gAgentPoohtraxId,
+      gAgentGrottoId: payload.gAgentGrottoId,
+    });
+
+    if (payload.gAgentPoohtraxId !== gAgentPoohtraxId) {
+      pingGAgentSheet(payload.gAgentPoohtraxId, vaultObservations, true);
+    }
+
     showToast(APP_CONFIG.TOAST_SETTINGS_SAVED);
   };
 
   const handleUpdateFetches = (newCount: number) => {
-    const clamped = Math.min(APP_CONFIG.MAXIMUM_FREE_TIER_MONTHLY_CALLS, Math.max(0, newCount));
-    setApiFetches(clamped);
+    const clamped = Math.min(APP_CONFIG.SERPAPI_MONTHLY_LIMIT, Math.max(0, newCount));
+    setSerpapiFetches(clamped);
     setIsFetchOverrideModalOpen(false);
-    syncTelemetryToCloud(clamped, isShieldEnabled, lockThreshold);
+    syncTelemetryToCloud({ serpapiFetches: clamped });
   };
 
   const handleLogManualFare = (spot: {
@@ -740,21 +1235,28 @@ export const App: React.FC = () => {
   };
 
   const handleAddRoute = (newRoute: Route) => {
-    const stampedRoute: Route = { ...newRoute, updatedAt: new Date().toISOString() };
+    const stampedRoute: Route = {
+      ...newRoute,
+      trackingSource: 'api',
+      customNamed: Boolean(newRoute.tag),
+      updatedAt: new Date().toISOString(),
+    };
     setRoutes((prev) => [...prev, stampedRoute]);
     setSelectedRouteId(stampedRoute.id);
     setActiveCabin(stampedRoute.cabin || 'economy');
     setIsAddFlightModalOpen(false);
     syncRouteToCloud(stampedRoute);
-    showToast(`${APP_CONFIG.TOAST_FLIGHT_ADDED} (${stampedRoute.origin} ➔ ${stampedRoute.dest})`);
+    showToast(
+      `${APP_CONFIG.TOAST_FLIGHT_ADDED} (${stampedRoute.origin} ➔ ${stampedRoute.dest}) • Click "📋 Pending G-Agent" to copy spec!`
+    );
   };
 
-  // 🎯 Target Fare Management (Multi-Cabin Memory - Proposal 1)
   const handleUpdateTargetFare = (cabin: CabinClass, fare: number | undefined) => {
     if (!activeRoute) return;
     const updatedTargets = { ...(activeRoute.targetFares || {}) };
     const updatedCelebrations: Partial<Record<CabinClass, boolean>> =
-      typeof activeRoute.isTargetHitCelebrated === 'object' && activeRoute.isTargetHitCelebrated !== null
+      typeof activeRoute.isTargetHitCelebrated === 'object' &&
+      activeRoute.isTargetHitCelebrated !== null
         ? { ...activeRoute.isTargetHitCelebrated }
         : {};
 
@@ -780,7 +1282,6 @@ export const App: React.FC = () => {
     }
   };
 
-  // 🎯 1-Click Smart Target Auto-Anchor (Proposal 2)
   const handleAutoAnchorTarget = (cabin: CabinClass) => {
     if (!activeRoute) return;
     const effectivePrices = generateCabinSpecificTrajectory(activeRoute, cabin);
@@ -788,16 +1289,14 @@ export const App: React.FC = () => {
     const p25 = sorted[Math.floor(sorted.length * 0.25)] || effectivePrices[0];
 
     handleUpdateTargetFare(cabin, p25);
-    showToast(`🎯 Auto-anchored ${cabin.toUpperCase()} target to 25th percentile: $${p25} ${activeRoute.currency}`);
+    showToast(
+      `🎯 Auto-anchored ${cabin.toUpperCase()} target to 25th percentile: $${p25} ${activeRoute.currency}`
+    );
   };
 
-  // 🌀 Fauxrecast Handler (AeroFlux Market Archetype Simulator)
   const handleFauxrecast = () => {
     if (!activeRoute) return;
-
-    // Run dynamic archetype simulation (Walk-Up Panic, Holiday Surge, Sweet Spot, Standard Corridor)
     const scenario = generateMarketArchetypeScenario(activeRoute);
-
     const todayStr = new Date().toLocaleDateString('en-US', {
       month: '2-digit',
       day: '2-digit',
@@ -837,17 +1336,26 @@ export const App: React.FC = () => {
     showToast(`🌀 ${scenario.archetypeLabel} ($${scenario.currentPrice} ${activeRoute.currency})`);
   };
 
-  // ⚡ Live Market Pull via Ignav Engine (Full-Market Capture + Preferred Lens + 15-min Cache + Honest Cloud Vault)
+  // ============================================================================
+  // ⚡ 3-API WATERFALL LIVE SPOT-CHECK EXECUTION (SerpApi -> Scrappa -> Ignav)
+  // ============================================================================
   const handleExecuteLivePull = async () => {
     if (!activeRoute) return;
     setIsPullingLiveFare(true);
 
     try {
-      const response = await fetch('/api/ignav/search', {
+      const response = await fetch('/api/waterfall/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
-          buildIgnavPayload(activeRoute, activeCabin, fullMarketCapture, forceRefreshPull)
+          buildWaterfallPayload(
+            activeRoute,
+            activeCabin,
+            fullMarketCapture,
+            preferredProvider,
+            allowIgnavReserve,
+            forceRefreshPull
+          )
         ),
       });
 
@@ -861,17 +1369,22 @@ export const App: React.FC = () => {
         ? result.data.itineraries
         : [];
       const resultMode: 'live' | 'fixture' = result.mode === 'live' ? 'live' : 'fixture';
+      const usedProvider: ApiBackupProvider =
+        result.provider === 'serpapi' || result.provider === 'scrappa' || result.provider === 'ignav'
+          ? result.provider
+          : 'serpapi';
       const wasCached = Boolean(result.cached);
-
-      // Update live/fixture server posture
-      setServerMode(resultMode);
+      const rolloverFrom: string | undefined = result.rolloverFrom;
+      const priceInsights = result.priceInsights;
 
       const priced = rawItineraries.filter(
         (itn) => typeof itn?.price?.amount === 'number' && itn.price.amount > 0
       );
 
       if (priced.length === 0) {
-        showToast('⚠️ No priced flights returned for this route and date corridor.');
+        showToast(
+          `⚠️ No priced flights returned by ${usedProvider.toUpperCase()} for this route and date.`
+        );
         return;
       }
 
@@ -946,11 +1459,9 @@ export const App: React.FC = () => {
         return { topOffers, marketStats, bestOffer: topOffers[0] };
       };
 
-      // A. FULL-MARKET TRUTH (Archived into Scrooge Grotto when fullMarketCapture is ON!)
       const fullSorted = sortOffersAsc(priced);
       const fullMarketExtract = extractSummariesAndStats(fullSorted);
 
-      // B. LOCAL PREFERRED LENS (Applied to Active POOHTRAX Trip display: stops + excluded + preferred carriers)
       const maxStopsAllowed =
         activeRoute.stopFilter === 'nonstop'
           ? 0
@@ -970,7 +1481,6 @@ export const App: React.FC = () => {
         filterFallbackNotice = ' (no stop-filter match — showing lowest available)';
       }
 
-      // Apply local excludedAirlines filter
       if (activeRoute.excludedAirlines && activeRoute.excludedAirlines.length > 0) {
         const exclSet = new Set(activeRoute.excludedAirlines.map((a) => a.toUpperCase()));
         const nonExcluded = basePool.filter((itn) => {
@@ -979,12 +1489,9 @@ export const App: React.FC = () => {
           ).toUpperCase();
           return !exclSet.has(code);
         });
-        if (nonExcluded.length > 0) {
-          basePool = nonExcluded;
-        }
+        if (nonExcluded.length > 0) basePool = nonExcluded;
       }
 
-      // Apply local preferred airlines filter
       let candidatePool = basePool;
       if (activeRoute.airlines && activeRoute.airlines.length > 0) {
         const prefSet = new Set(activeRoute.airlines.map((a) => a.toUpperCase()));
@@ -994,29 +1501,23 @@ export const App: React.FC = () => {
           ).toUpperCase();
           return prefSet.has(code);
         });
-        if (airlineMatched.length > 0) {
-          candidatePool = airlineMatched;
-        } else {
-          filterFallbackNotice = ' (no preferred carrier match — showing lowest available)';
-        }
+        if (airlineMatched.length > 0) candidatePool = airlineMatched;
+        else filterFallbackNotice = ' (no preferred carrier match — showing lowest available)';
       }
 
       const lensSorted = sortOffersAsc(candidatePool);
       const lensExtract = extractSummariesAndStats(lensSorted);
 
-      // Archive Full-Market Truth to Scrooge Grotto when fullMarketCapture is ON; else archive strict filtered pool
       const archiveExtract = fullMarketCapture ? fullMarketExtract : lensExtract;
       const archiveBest = archiveExtract.bestOffer;
       const lensBest = lensExtract.bestOffer;
       const observedFare = lensBest.amount;
 
-      // Benchmark against AeroFlux Prediction for the active cabin
       const effPoints = generateCabinSpecificTrajectory(activeRoute, activeCabin);
       const predictedFare = effPoints[0] || activeRoute.currentPrice;
       const archiveDelta = Math.round((archiveBest.amount - predictedFare) * 100) / 100;
       const lensDelta = Math.round((observedFare - predictedFare) * 100) / 100;
 
-      // Temporal features
       const depDateObj = new Date(activeRoute.depDate);
       const today = new Date();
       today.setHours(0, 0, 0, 0);
@@ -1024,7 +1525,13 @@ export const App: React.FC = () => {
       const dayOfWeek = isNaN(depDateObj.getDay()) ? 3 : depDateObj.getDay();
       const observedAtIso = String(result.data?.observed_at || new Date().toISOString());
 
-      // 1. AWAIT Firestore archive write honestly (Scrooge Grotto gets FULL MARKET truth!)
+      const typicalLowUsd = Array.isArray(priceInsights?.typical_price_range)
+        ? Number(priceInsights.typical_price_range[0]) || undefined
+        : undefined;
+      const typicalHighUsd = Array.isArray(priceInsights?.typical_price_range)
+        ? Number(priceInsights.typical_price_range[1]) || undefined
+        : undefined;
+
       const saveResult = await saveMarketObservation({
         routeId: activeRoute.id,
         origin: activeRoute.origin,
@@ -1050,31 +1557,34 @@ export const App: React.FC = () => {
         isHoliday: activeRoute.holidayDays ? activeRoute.holidayDays.length > 0 : false,
         observedAt: observedAtIso,
         mode: resultMode,
+        provider: usedProvider,
         cached: wasCached,
         topOffers: archiveExtract.topOffers,
         marketStats: archiveExtract.marketStats,
+        ...(typicalLowUsd ? { typicalLowUsd } : {}),
+        ...(typicalHighUsd ? { typicalHighUsd } : {}),
+        ...(priceInsights?.price_level ? { priceLevel: String(priceInsights.price_level) } : {}),
       });
 
-      // Proposal #1: Immediately append newly archived observation to in-memory vault cache (0 extra reads!)
       setVaultObservations((prev) => [
         saveResult.record,
         ...prev.filter((o) => o.id !== saveResult.record.id),
       ]);
 
-      // 2. Update local POOHTRAX route state with user's Preferred Lens
       const todayStr = new Date().toLocaleDateString('en-US', {
         month: '2-digit',
         day: '2-digit',
         year: '2-digit',
       });
+      const provTag = usedProvider.toUpperCase();
       const modeBadge =
         resultMode === 'live'
           ? wasCached
-            ? 'Live Cached'
-            : 'Live Pull'
+            ? `${provTag} Cached`
+            : `${provTag} Live`
           : wasCached
-          ? 'Sandbox Cached'
-          : 'Fixture Pull';
+            ? `${provTag} Sandbox Cached`
+            : `${provTag} Sandbox`;
       const newLogItem = `${todayStr} : ${lensBest.carrierCode} ${lensBest.flightNumber} ($${observedFare.toFixed(2)} ${activeCabin.toUpperCase()} ${modeBadge})`;
 
       const isPrimaryCabin = activeCabin === activeRoute.cabin;
@@ -1122,15 +1632,23 @@ export const App: React.FC = () => {
       setRoutes((prev) => prev.map((r) => (r.id === activeRoute.id ? updatedRoute : r)));
       await syncRouteToCloud(updatedRoute);
 
-      // 3. Increment API Token Counter STRICTLY on uncached live HTTP 200 calls (0 burn in fixture or cache!)
-      let nextFetches = apiFetches;
+      // Increment ONLY the executed provider's counter on uncached live HTTP 200 calls
       if (resultMode === 'live' && !wasCached) {
-        nextFetches = Math.min(apiFetches + 1, APP_CONFIG.MAXIMUM_FREE_TIER_MONTHLY_CALLS);
-        setApiFetches(nextFetches);
-        await syncTelemetryToCloud(nextFetches, isShieldEnabled, lockThreshold);
+        if (usedProvider === 'serpapi') {
+          const next = serpapiFetches + 1;
+          setSerpapiFetches(next);
+          await syncTelemetryToCloud({ serpapiFetches: next });
+        } else if (usedProvider === 'scrappa') {
+          const next = scrappaFetches + 1;
+          setScrappaFetches(next);
+          await syncTelemetryToCloud({ scrappaFetches: next });
+        } else if (usedProvider === 'ignav') {
+          const next = ignavFetches + 1;
+          setIgnavFetches(next);
+          await syncTelemetryToCloud({ ignavFetches: next });
+        }
       }
 
-      // 4. Honest Star Command & Ignav Telemetry Status Update
       if (saveResult.syncedToCloud) {
         setArchiveCount((prev) => (prev !== null ? prev + 1 : 1));
         markCloudSyncSuccess();
@@ -1139,21 +1657,17 @@ export const App: React.FC = () => {
         setLastDbSync('Cloud write failed — Local Backup');
       }
 
-      if (resultMode === 'live') {
-        setIgnavHealth('online');
-      }
-
-      // 5. Honest Feedback Toast
       const creditNote =
-        resultMode === 'live' && !wasCached ? '1 Credit Used' : '0 Credits Used';
+        resultMode === 'live' && !wasCached ? `1 ${provTag} Credit` : '0 Credits';
+      const rolloverNote = rolloverFrom
+        ? ` (Rolled over from ${rolloverFrom.toUpperCase()})`
+        : '';
       const vaultNote = saveResult.syncedToCloud
-        ? fullMarketCapture
-          ? `Full-Market (${fullMarketExtract.marketStats.offerCount} offers) archived to Scrooge Grotto!`
-          : 'Archived to Scrooge Grotto!'
-        : '⚠️ Cloud write failed (saved to local backup)';
+        ? `Archived to Scrooge Grotto!`
+        : '⚠️ Local backup only';
 
       showToast(
-        `⚡ ${modeBadge}: $${observedFare.toFixed(2)} (${lensBest.carrierCode} ${lensBest.flightNumber}) • ${creditNote} • ${vaultNote}${filterFallbackNotice}`
+        `⚡ ${modeBadge}: $${observedFare.toFixed(2)} (${lensBest.carrierCode} ${lensBest.flightNumber}) • ${creditNote}${rolloverNote} • ${vaultNote}${filterFallbackNotice}`
       );
     } catch (err: any) {
       console.error('[Live Pull Error]:', err);
@@ -1235,7 +1749,6 @@ export const App: React.FC = () => {
     <>
       <Toast toasts={toasts} activeToastStyle={activeToastStyle} />
 
-      {/* Theatrical Theme Transition Fullscreen Stage */}
       {activeThemeTransition && (
         <div
           className={`theme-transition-stage ${activeThemeTransition}`}
@@ -1247,12 +1760,19 @@ export const App: React.FC = () => {
         {/* Mission Control 2-Row Frozen Header System */}
         <Header
           apiFetches={apiFetches}
-          maxFetches={APP_CONFIG.MAXIMUM_FREE_TIER_MONTHLY_CALLS}
+          serpapiFetches={serpapiFetches}
+          scrappaFetches={scrappaFetches}
+          ignavFetches={ignavFetches}
+          maxFetches={APP_CONFIG.MONTHLY_RECURRING_BACKUP_POOL}
           isShieldEnabled={isShieldEnabled}
           lockThreshold={lockThreshold}
           onOpenVault={() => {
             setHistoryModalInitialTab('vault');
             setIsFlightHistoryModalOpen(true);
+          }}
+          onOpenGAgentSync={() => {
+            setGAgentModalInitialTab('poohtrax');
+            setIsGAgentSyncModalOpen(true);
           }}
           onOpenTheme={() => setIsThemeModalOpen(true)}
           onOpenSettings={() => setIsSettingsModalOpen(true)}
@@ -1260,17 +1780,16 @@ export const App: React.FC = () => {
           onAddFlight={() => setIsAddFlightModalOpen(true)}
           hasActiveRoute={!!activeRoute}
           activeTripsCount={routes.length}
+          agentTripsCount={agentTripsCount}
+          apiTripsCount={apiTripsCount}
           maxMonitors={maxMonitors}
           dbStatus={dbStatus}
           lastDbSync={lastDbSync}
           archiveCount={archiveCount}
           tronminalSynced={tronminalSynced}
           onSyncCloud={() => hydrateFromFirestore(true)}
-          ignavHealth={ignavHealth}
-          ignavMode={serverMode}
-          ignavLatencyMs={ignavLatencyMs}
-          ignavCheckedAt={ignavCheckedAt}
-          onPingIgnav={() => checkIgnavStatus(true, true)}
+          gAgentHealth={gAgentHealth}
+          waterfallStatus={waterfallStatus}
         />
 
         {/* Main Split Architecture */}
@@ -1293,7 +1812,7 @@ export const App: React.FC = () => {
                 <span style={{ display: 'inline-block', transform: 'scaleX(-1)' }}>✈️</span>
               </div>
 
-              {/* Custom Select: Active Monitors with Centered Trigger End-to-End */}
+              {/* Custom Select: Active Monitors */}
               <div
                 ref={routeSelectorRef}
                 className={`custom-select ${isRouteSelectorOpen ? 'open' : ''}`}
@@ -1305,7 +1824,7 @@ export const App: React.FC = () => {
                 >
                   <span className="c-text">
                     {activeRoute
-                      ? `🏷️ ${activeRoute.tag} (${activeRoute.origin} ➔ ${activeRoute.dest}) [${activeRoute.currency}]`
+                      ? `${activeRoute.trackingSource === 'agent' ? (activeRoute.poohtraxId ? `🤖 ${activeRoute.poohtraxId} •` : '🤖') : '🏷️'} ${activeRoute.tag} (${activeRoute.origin} ➔ ${activeRoute.dest}) [${activeRoute.currency}]`
                       : APP_CONFIG.PLACEHOLDER_SELECT_ROUTE}
                   </span>
                   <span className="c-arrow">▼</span>
@@ -1333,7 +1852,12 @@ export const App: React.FC = () => {
                           setIsRouteSelectorOpen(false);
                         }}
                       >
-                        🏷️ {r.tag} ({r.origin} ➔ {r.dest}) [{r.currency}]
+                        {r.trackingSource === 'agent'
+                          ? r.poohtraxId
+                            ? `🤖 ${r.poohtraxId} •`
+                            : '🤖'
+                          : '🏷️'}{' '}
+                        {r.tag} ({r.origin} ➔ {r.dest}) [{r.currency}]
                       </div>
                     ))}
                   </div>
@@ -1341,7 +1865,6 @@ export const App: React.FC = () => {
               </div>
             </div>
 
-            {/* Target Fare Surveillance Box */}
             {activeRoute && (
               <TargetSurveillanceBox
                 route={activeRoute}
@@ -1352,7 +1875,6 @@ export const App: React.FC = () => {
               />
             )}
 
-            {/* Oracle Panel with Speedometer Dial, 4 Pillars, Live Vault Grounding & 📐 Inputs Trigger */}
             {activeRoute && (
               <OraclePanel
                 route={activeRoute}
@@ -1366,7 +1888,6 @@ export const App: React.FC = () => {
           {/* Right Column: Trajectory & Data */}
           <div className="right-col" style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
             {!activeRoute ? (
-              /* Empty State Canvas */
               <div id="empty-state-canvas">
                 <h1 id="ui-empty-title">{APP_CONFIG.EMPTY_STATE_TITLE}</h1>
                 <p id="ui-empty-subtitle">{APP_CONFIG.EMPTY_STATE_SUBTITLE}</p>
@@ -1379,7 +1900,6 @@ export const App: React.FC = () => {
                 </button>
               </div>
             ) : (
-              /* Active Dashboard Canvas */
               <div id="active-dashboard-canvas" style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
                 {/* 1. Flight Info Window (Passport Strip) */}
                 <div className="details-wrapper flight-info-window-container" id="flight-info-container">
@@ -1391,8 +1911,14 @@ export const App: React.FC = () => {
                     }}
                     flightHistoryCount={activeRoute?.historyLog?.length || 0}
                     onTriggerLivePull={handleOpenLivePullModal}
+                    onOpenGAgentSync={() => {
+                      setGAgentModalInitialTab('poohtrax');
+                      setIsGAgentSyncModalOpen(true);
+                    }}
                     onOpenManualTrueUp={() => setIsManualTrueUpModalOpen(true)}
                     onOpenFlightSpecs={() => setIsFlightSpecsModalOpen(true)}
+                    onRenameRoute={handleRenameRoute}
+                    onCopySuccess={(msg) => showToast(msg)}
                   />
                 </div>
 
@@ -1438,6 +1964,22 @@ export const App: React.FC = () => {
       </div>
 
       {/* Modals */}
+      <GAgentSyncModal
+        isOpen={isGAgentSyncModalOpen}
+        initialTab={gAgentModalInitialTab}
+        poohtraxSheetId={gAgentPoohtraxId}
+        grottoSheetId={gAgentGrottoId}
+        routes={routes}
+        vaultObservations={vaultObservations}
+        lastGAgentSyncAt={lastGAgentSyncAt}
+        lastArchiveAuditAt={lastArchiveAuditAt}
+        onClose={() => setIsGAgentSyncModalOpen(false)}
+        onOpenSettings={() => setIsSettingsModalOpen(true)}
+        onCommitPoohtraxSync={handleCommitPoohtraxSync}
+        onCommitArchiveReconcile={handleCommitArchiveReconcile}
+        onCopySuccess={(msg) => showToast(msg)}
+      />
+
       <ThemeModal
         isOpen={isThemeModalOpen}
         activeTheme={activeTheme}
@@ -1449,18 +1991,25 @@ export const App: React.FC = () => {
 
       <SettingsModal
         isOpen={isSettingsModalOpen}
-        currentFetches={apiFetches}
-        maxFetches={APP_CONFIG.MAXIMUM_FREE_TIER_MONTHLY_CALLS}
+        serpapiFetches={serpapiFetches}
+        scrappaFetches={scrappaFetches}
+        ignavFetches={ignavFetches}
+        lastMonthlyResetYm={lastMonthlyResetYm}
+        maxFetches={APP_CONFIG.MONTHLY_RECURRING_BACKUP_POOL}
         isShieldEnabled={isShieldEnabled}
         lockThreshold={lockThreshold}
+        gAgentPoohtraxId={gAgentPoohtraxId}
+        gAgentGrottoId={gAgentGrottoId}
+        waterfallStatus={waterfallStatus}
         onSave={handleSaveSettings}
         onOpenOverride={() => setIsFetchOverrideModalOpen(true)}
         onClose={() => setIsSettingsModalOpen(false)}
+        onCopySuccess={(msg) => showToast(msg)}
       />
 
       <FetchOverrideModal
         isOpen={isFetchOverrideModalOpen}
-        currentFetches={apiFetches}
+        currentFetches={serpapiFetches}
         onUpdate={handleUpdateFetches}
         onClose={() => setIsFetchOverrideModalOpen(false)}
       />
@@ -1504,6 +2053,10 @@ export const App: React.FC = () => {
         initialTab={historyModalInitialTab}
         vaultObservations={vaultObservations}
         onRefreshVault={() => hydrateFromFirestore(false)}
+        onOpenArchiveReconcile={() => {
+          setGAgentModalInitialTab('archive');
+          setIsGAgentSyncModalOpen(true);
+        }}
         onClose={() => setIsFlightHistoryModalOpen(false)}
       />
 
@@ -1511,6 +2064,8 @@ export const App: React.FC = () => {
         <FlightSpecsModal
           route={activeRoute}
           activeCabin={activeCabin}
+          onRenameRoute={handleRenameRoute}
+          onCopySuccess={(msg) => showToast(msg)}
           onClose={() => setIsFlightSpecsModalOpen(false)}
         />
       )}
@@ -1529,12 +2084,18 @@ export const App: React.FC = () => {
           isOpen={isLivePullModalOpen}
           route={activeRoute}
           activeCabin={activeCabin}
-          apiFetches={apiFetches}
-          maxFetches={APP_CONFIG.MAXIMUM_FREE_TIER_MONTHLY_CALLS}
+          serpapiFetches={serpapiFetches}
+          scrappaFetches={scrappaFetches}
+          ignavFetches={ignavFetches}
+          maxFetches={APP_CONFIG.MONTHLY_RECURRING_BACKUP_POOL}
           isShieldEnabled={isShieldEnabled}
           lockThreshold={lockThreshold}
           isLoading={isPullingLiveFare}
-          serverMode={serverMode}
+          waterfallStatus={waterfallStatus}
+          preferredProvider={preferredProvider}
+          onChangePreferredProvider={handleChangePreferredProvider}
+          allowIgnavReserve={allowIgnavReserve}
+          onToggleAllowIgnavReserve={handleToggleAllowIgnavReserve}
           cacheInfo={livePullCacheInfo}
           forceRefresh={forceRefreshPull}
           onToggleForceRefresh={setForceRefreshPull}

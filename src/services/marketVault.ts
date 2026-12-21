@@ -18,10 +18,12 @@ import {
 import {
   CabinClass,
   CurrencyType,
+  DataProvider,
   MarketStats,
   OfferSummary,
   Route,
   StopFilter,
+  WindowDateEntry,
 } from '../types';
 
 export interface MarketObservation {
@@ -55,6 +57,29 @@ export interface MarketObservation {
   cached: boolean;
   topOffers: OfferSummary[];
   marketStats: MarketStats;
+  // v6 Provider & G-Agent Rich Fields
+  provider?: DataProvider;
+  sourceSheet?: 'poohtrax' | 'scrooge_grotto';
+  poohtraxId?: string;
+  tripName?: string;
+  agentRouteId?: string;
+  timestampNominal?: string;
+  travelWindow?: string;
+  driftMinutes?: number;
+  effectiveUsdWith1Bag?: number;
+  bagFee?: number;
+  fxCadToUsd?: number;
+  carryOnIncluded?: boolean;
+  freeBagsCount?: number;
+  typicalLowUsd?: number;
+  typicalHighUsd?: number;
+  priceLevel?: string;
+  bestValueDate?: string;
+  googleFlightInsight?: string;
+  bookingUrl?: string;
+  aircraft?: string;
+  windowDateMatrix?: WindowDateEntry[];
+  archivedAt?: string;
 }
 
 export interface TelemetrySettingsDoc {
@@ -62,6 +87,15 @@ export interface TelemetrySettingsDoc {
   apiFetches: number;
   isShieldEnabled: boolean;
   lockThreshold: number;
+  // v6 3-API Waterfall & G-Agent Sheet IDs
+  serpapiFetches?: number;
+  scrappaFetches?: number;
+  ignavFetches?: number;
+  lastMonthlyResetYm?: string;
+  gAgentPoohtraxId?: string;
+  gAgentGrottoId?: string;
+  lastGAgentSyncAt?: string;
+  lastArchiveAuditAt?: string;
   updatedAt: string;
 }
 
@@ -77,6 +111,13 @@ const ROUTES_COLLECTION = 'poohtrax';
 const SETTINGS_COLLECTION = 'tronminal';
 const TELEMETRY_DOC_ID = 'telemetry';
 const LOCAL_OBS_KEY = 'faretasmic_saved_observations';
+
+export function getCurrentYearMonth(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
 
 function sanitizeId(raw: string): string {
   const cleaned = String(raw || '').replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
@@ -156,8 +197,136 @@ function sanitizeTopOffers(offers?: OfferSummary[]): OfferSummary[] | undefined 
           ? Math.max(0, Math.round(Number(o.returnDurationMinutes) || 0))
           : undefined,
       hasMixedCarriers: Boolean(o.hasMixedCarriers),
+      fareClass: o.fareClass ? String(o.fareClass).slice(0, 40) : undefined,
+      aircraft: o.aircraft ? String(o.aircraft).slice(0, 60) : undefined,
+      carryOnIncluded: o.carryOnIncluded !== undefined ? Boolean(o.carryOnIncluded) : undefined,
+      freeBagsCount: o.freeBagsCount !== undefined ? Math.max(0, Math.round(Number(o.freeBagsCount))) : undefined,
+      bagFee: o.bagFee !== undefined ? Number(o.bagFee) : undefined,
+      fxCadToUsd: o.fxCadToUsd !== undefined ? Number(o.fxCadToUsd) : undefined,
+      effectiveUsdWith1Bag: o.effectiveUsdWith1Bag !== undefined ? Number(o.effectiveUsdWith1Bag) : undefined,
+      bookingUrl: o.bookingUrl ? String(o.bookingUrl).slice(0, 500) : undefined,
+      departureDate: o.departureDate ? String(o.departureDate).slice(0, 10) : undefined,
+      priceLevel: o.priceLevel ? String(o.priceLevel).slice(0, 30) : undefined,
     })
   );
+}
+
+function sanitizeWindowMatrix(matrix?: WindowDateEntry[]): WindowDateEntry[] | undefined {
+  if (!Array.isArray(matrix) || matrix.length === 0) return undefined;
+  return matrix.slice(0, 31).map((m) =>
+    stripUndefined({
+      depDate: String(m.depDate || '').slice(0, 10),
+      retDate: m.retDate ? String(m.retDate).slice(0, 10) : undefined,
+      basePrice: Number(m.basePrice) || 0,
+      currency: m.currency === 'CAD' ? 'CAD' : 'USD',
+      effectiveUsdWith1Bag:
+        m.effectiveUsdWith1Bag !== undefined ? Number(m.effectiveUsdWith1Bag) : undefined,
+      carrierCode: String(m.carrierCode || 'XX').slice(0, 6),
+      flightNumber: String(m.flightNumber || '0').slice(0, 20),
+      stops: Math.max(0, Math.round(Number(m.stops) || 0)),
+      priceLevel: m.priceLevel ? String(m.priceLevel).slice(0, 30) : undefined,
+    })
+  );
+}
+
+function sanitizeObservationForCloud(
+  observation: Omit<MarketObservation, 'id' | 'createdAt' | 'ownerEmail'> & {
+    id?: string;
+    createdAt?: string;
+  }
+): MarketObservation {
+  const now = new Date();
+  const id = sanitizeId(
+    observation.id ||
+      `obs_${observation.origin.toLowerCase()}_${observation.dest.toLowerCase()}_${observation.depDate.replace(/-/g, '')}_${now.getTime()}`
+  );
+
+  const validProviders: DataProvider[] = ['g_agent', 'serpapi', 'scrappa', 'ignav'];
+  const provider: DataProvider | undefined =
+    observation.provider && validProviders.includes(observation.provider)
+      ? observation.provider
+      : undefined;
+
+  return stripUndefined({
+    id,
+    ownerEmail: OWNER_EMAIL,
+    routeId: observation.routeId ? sanitizeId(observation.routeId) : undefined,
+    origin: String(observation.origin).toUpperCase().slice(0, 3),
+    dest: String(observation.dest).toUpperCase().slice(0, 3),
+    depDate: String(observation.depDate).slice(0, 10),
+    retDate: observation.retDate ? String(observation.retDate).slice(0, 10) : undefined,
+    cabin: ['economy', 'premium', 'business', 'first'].includes(observation.cabin)
+      ? observation.cabin
+      : 'economy',
+    pax: Math.min(9, Math.max(1, Math.round(Number(observation.pax) || 1))),
+    stopFilter: observation.stopFilter && ['nonstop', '1stop', 'any'].includes(observation.stopFilter)
+      ? observation.stopFilter
+      : 'any',
+    observedLowestFare: Math.min(99999, Math.max(1, Number(observation.observedLowestFare) || 1)),
+    currency: observation.currency === 'CAD' ? 'CAD' : 'USD',
+    carrierCode: String(observation.carrierCode || 'XX').slice(0, 6),
+    flightNumber: String(observation.flightNumber || '0').slice(0, 20),
+    operatingCarrier: String(observation.operatingCarrier || 'Commercial Airline').slice(0, 80),
+    stops: Math.max(0, Math.round(Number(observation.stops) || 0)),
+    durationMinutes: Math.max(0, Math.round(Number(observation.durationMinutes) || 0)),
+    departureTimeLocal: String(observation.departureTimeLocal || '').slice(0, 40),
+    ignavId: String(observation.ignavId || id).slice(0, 128),
+    enginePredictedFare: Number(observation.enginePredictedFare) || 0,
+    predictionDelta: Number(observation.predictionDelta) || 0,
+    daysToDeparture: Number(observation.daysToDeparture) || 0,
+    dayOfWeek: Number(observation.dayOfWeek) || 0,
+    isHoliday: Boolean(observation.isHoliday),
+    observedAt: String(observation.observedAt || now.toISOString()).slice(0, 40),
+    createdAt: String(observation.createdAt || now.toISOString()).slice(0, 40),
+    mode: observation.mode === 'fixture' ? 'fixture' : 'live',
+    cached: Boolean(observation.cached),
+    topOffers: sanitizeTopOffers(observation.topOffers) || [],
+    marketStats: sanitizeMarketStats(observation.marketStats) || {
+      offerCount: 1,
+      minFare: observation.observedLowestFare,
+      medianFare: observation.observedLowestFare,
+      maxFare: observation.observedLowestFare,
+      nonstopMinFare: observation.stops === 0 ? observation.observedLowestFare : null,
+      carriersObserved: [observation.carrierCode],
+    },
+    provider,
+    sourceSheet:
+      observation.sourceSheet === 'poohtrax' || observation.sourceSheet === 'scrooge_grotto'
+        ? observation.sourceSheet
+        : undefined,
+    poohtraxId: observation.poohtraxId ? String(observation.poohtraxId).trim().slice(0, 40) : undefined,
+    tripName: observation.tripName ? String(observation.tripName).trim().slice(0, 120) : undefined,
+    agentRouteId: observation.agentRouteId ? String(observation.agentRouteId).slice(0, 128) : undefined,
+    timestampNominal: observation.timestampNominal
+      ? String(observation.timestampNominal).slice(0, 40)
+      : undefined,
+    travelWindow: observation.travelWindow ? String(observation.travelWindow).slice(0, 80) : undefined,
+    driftMinutes:
+      observation.driftMinutes !== undefined ? Number(observation.driftMinutes) : undefined,
+    effectiveUsdWith1Bag:
+      observation.effectiveUsdWith1Bag !== undefined
+        ? Number(observation.effectiveUsdWith1Bag)
+        : undefined,
+    bagFee: observation.bagFee !== undefined ? Number(observation.bagFee) : undefined,
+    fxCadToUsd: observation.fxCadToUsd !== undefined ? Number(observation.fxCadToUsd) : undefined,
+    carryOnIncluded:
+      observation.carryOnIncluded !== undefined ? Boolean(observation.carryOnIncluded) : undefined,
+    freeBagsCount:
+      observation.freeBagsCount !== undefined ? Number(observation.freeBagsCount) : undefined,
+    typicalLowUsd:
+      observation.typicalLowUsd !== undefined ? Number(observation.typicalLowUsd) : undefined,
+    typicalHighUsd:
+      observation.typicalHighUsd !== undefined ? Number(observation.typicalHighUsd) : undefined,
+    priceLevel: observation.priceLevel ? String(observation.priceLevel).slice(0, 30) : undefined,
+    bestValueDate: observation.bestValueDate ? String(observation.bestValueDate).slice(0, 40) : undefined,
+    googleFlightInsight: observation.googleFlightInsight
+      ? String(observation.googleFlightInsight).slice(0, 400)
+      : undefined,
+    bookingUrl: observation.bookingUrl ? String(observation.bookingUrl).slice(0, 500) : undefined,
+    aircraft: observation.aircraft ? String(observation.aircraft).slice(0, 60) : undefined,
+    windowDateMatrix: sanitizeWindowMatrix(observation.windowDateMatrix),
+    archivedAt: observation.archivedAt ? String(observation.archivedAt).slice(0, 40) : undefined,
+  });
 }
 
 function sanitizeRouteForCloud(route: Route): Record<string, any> {
@@ -255,6 +424,17 @@ function sanitizeRouteForCloud(route: Route): Record<string, any> {
     isTargetHitCelebrated: route.isTargetHitCelebrated,
     notes: route.notes ? String(route.notes).slice(0, 500) : undefined,
     archetypeLabel: route.archetypeLabel ? String(route.archetypeLabel).slice(0, 120) : undefined,
+    // v6 G-Agent Lifecycle Fields
+    trackingSource:
+      route.trackingSource === 'agent' || route.trackingSource === 'api'
+        ? route.trackingSource
+        : undefined,
+    poohtraxId: route.poohtraxId ? String(route.poohtraxId).trim().slice(0, 40) : undefined,
+    agentRouteId: route.agentRouteId ? String(route.agentRouteId).slice(0, 128) : undefined,
+    lastSheetTripName: route.lastSheetTripName ? String(route.lastSheetTripName).trim().slice(0, 120) : undefined,
+    travelWindow: route.travelWindow ? String(route.travelWindow).slice(0, 80) : undefined,
+    customNamed: route.customNamed !== undefined ? Boolean(route.customNamed) : undefined,
+    lastAgentPullAt: route.lastAgentPullAt ? String(route.lastAgentPullAt).slice(0, 40) : undefined,
     updatedAt: nowIso,
   };
 
@@ -262,47 +442,20 @@ function sanitizeRouteForCloud(route: Route): Record<string, any> {
 }
 
 // ============================================================================
-// 1. SCROOGE GROTTO — IMMUTABLE MARKET OBSERVATIONS (BEST + TOP 5 + STATS)
+// 1. SCROOGE GROTTO — MARKET OBSERVATIONS (G-AGENT + 3-API WATERFALL)
 // ============================================================================
 export async function saveMarketObservation(
-  observation: Omit<MarketObservation, 'id' | 'createdAt' | 'ownerEmail'>
+  observation: Omit<MarketObservation, 'id' | 'createdAt' | 'ownerEmail'> & {
+    id?: string;
+    createdAt?: string;
+  }
 ): Promise<SaveObservationResult> {
-  const now = new Date();
-  const id = sanitizeId(
-    `obs_${observation.origin.toLowerCase()}_${observation.dest.toLowerCase()}_${observation.depDate.replace(/-/g, '')}_${now.getTime()}`
-  );
-
-  const fullRecord: MarketObservation = stripUndefined({
-    ...observation,
-    id,
-    ownerEmail: OWNER_EMAIL,
-    routeId: observation.routeId ? sanitizeId(observation.routeId) : undefined,
-    origin: String(observation.origin).toUpperCase().slice(0, 3),
-    dest: String(observation.dest).toUpperCase().slice(0, 3),
-    depDate: String(observation.depDate).slice(0, 10),
-    retDate: observation.retDate ? String(observation.retDate).slice(0, 10) : undefined,
-    carrierCode: String(observation.carrierCode || 'XX').slice(0, 6),
-    flightNumber: String(observation.flightNumber || '0').slice(0, 20),
-    operatingCarrier: String(observation.operatingCarrier || 'Commercial Airline').slice(0, 80),
-    departureTimeLocal: String(observation.departureTimeLocal || '').slice(0, 40),
-    ignavId: String(observation.ignavId || id).slice(0, 128),
-    observedAt: String(observation.observedAt || now.toISOString()).slice(0, 40),
-    createdAt: now.toISOString(),
-    topOffers: sanitizeTopOffers(observation.topOffers) || [],
-    marketStats: sanitizeMarketStats(observation.marketStats) || {
-      offerCount: 1,
-      minFare: observation.observedLowestFare,
-      medianFare: observation.observedLowestFare,
-      maxFare: observation.observedLowestFare,
-      nonstopMinFare: observation.stops === 0 ? observation.observedLowestFare : null,
-      carriersObserved: [observation.carrierCode],
-    },
-  });
+  const fullRecord = sanitizeObservationForCloud(observation);
 
   // Always maintain local cache backup immediately
   try {
     const existing = getLocalObservations();
-    const updated = [fullRecord, ...existing.filter((o) => o.id !== id)].slice(0, 200);
+    const updated = [fullRecord, ...existing.filter((o) => o.id !== fullRecord.id)].slice(0, 250);
     localStorage.setItem(LOCAL_OBS_KEY, JSON.stringify(updated));
   } catch (e) {
     console.error('[MarketVault] Local storage save error:', e);
@@ -310,7 +463,7 @@ export async function saveMarketObservation(
 
   // Write directly to Firestore (always-active zero-login workspace)
   try {
-    const docRef = doc(db, OBSERVATIONS_COLLECTION, id);
+    const docRef = doc(db, OBSERVATIONS_COLLECTION, fullRecord.id);
     await setDoc(docRef, fullRecord);
     return {
       record: fullRecord,
@@ -320,7 +473,7 @@ export async function saveMarketObservation(
     const errorMessage = error instanceof Error ? error.message : String(error);
     console.warn('[MarketVault] Firestore observation write failed:', errorMessage);
     try {
-      handleFirestoreError(error, OperationType.CREATE, `${OBSERVATIONS_COLLECTION}/${id}`);
+      handleFirestoreError(error, OperationType.CREATE, `${OBSERVATIONS_COLLECTION}/${fullRecord.id}`);
     } catch {
       // Structured error logged for diagnostics; return honest failure result to UI
     }
@@ -331,6 +484,16 @@ export async function saveMarketObservation(
       errorMessage,
     };
   }
+}
+
+export async function upsertGAgentObservation(
+  observation: MarketObservation
+): Promise<SaveObservationResult> {
+  return saveMarketObservation({
+    ...observation,
+    provider: 'g_agent',
+    mode: 'live',
+  });
 }
 
 export function getLocalObservations(): MarketObservation[] {
@@ -345,7 +508,6 @@ export function getLocalObservations(): MarketObservation[] {
 export async function getCloudMarketObservations(limitCount = 100): Promise<MarketObservation[]> {
   try {
     const colRef = collection(db, OBSERVATIONS_COLLECTION);
-    // Filter explicitly by ownerEmail to match Firestore Security Rules without requiring composite index
     const q = query(colRef, where('ownerEmail', '==', OWNER_EMAIL), limit(limitCount));
     const snapshot = await getDocs(q);
     const records: MarketObservation[] = [];
@@ -385,7 +547,7 @@ export async function loadCloudVaultObservations(
     records.sort((a, b) => (b.observedAt || b.createdAt || '').localeCompare(a.observedAt || a.createdAt || ''));
     try {
       if (records.length > 0) {
-        localStorage.setItem(LOCAL_OBS_KEY, JSON.stringify(records.slice(0, 200)));
+        localStorage.setItem(LOCAL_OBS_KEY, JSON.stringify(records.slice(0, 250)));
       }
     } catch {
       // Ignore storage quota error
@@ -465,7 +627,7 @@ export async function deleteCloudRoute(routeId: string): Promise<boolean> {
 }
 
 // ============================================================================
-// 3. TELEMETRY SETTINGS — ALWAYS-ACTIVE API TOKEN COUNTER & FETCH SHIELD
+// 3. TELEMETRY SETTINGS — G-AGENT SHEET IDs, 3-API WATERFALL COUNTERS & SHIELD
 // ============================================================================
 export async function loadCloudTelemetrySettings(): Promise<{
   settings: TelemetrySettingsDoc | null;
@@ -492,15 +654,49 @@ export async function saveCloudTelemetrySettings(settings: {
   apiFetches: number;
   isShieldEnabled: boolean;
   lockThreshold: number;
+  serpapiFetches?: number;
+  scrappaFetches?: number;
+  ignavFetches?: number;
+  lastMonthlyResetYm?: string;
+  gAgentPoohtraxId?: string;
+  gAgentGrottoId?: string;
+  lastGAgentSyncAt?: string;
+  lastArchiveAuditAt?: string;
 }): Promise<boolean> {
-
-  const payload: TelemetrySettingsDoc = {
+  const payload: TelemetrySettingsDoc = stripUndefined({
     ownerEmail: OWNER_EMAIL,
     apiFetches: Math.min(100000, Math.max(0, Math.round(Number(settings.apiFetches) || 0))),
     isShieldEnabled: Boolean(settings.isShieldEnabled),
-    lockThreshold: Math.min(100000, Math.max(1, Math.round(Number(settings.lockThreshold) || 950))),
+    lockThreshold: Math.min(100000, Math.max(1, Math.round(Number(settings.lockThreshold) || 700))),
+    serpapiFetches:
+      settings.serpapiFetches !== undefined
+        ? Math.min(100000, Math.max(0, Math.round(Number(settings.serpapiFetches) || 0)))
+        : undefined,
+    scrappaFetches:
+      settings.scrappaFetches !== undefined
+        ? Math.min(100000, Math.max(0, Math.round(Number(settings.scrappaFetches) || 0)))
+        : undefined,
+    ignavFetches:
+      settings.ignavFetches !== undefined
+        ? Math.min(100000, Math.max(0, Math.round(Number(settings.ignavFetches) || 0)))
+        : undefined,
+    lastMonthlyResetYm: settings.lastMonthlyResetYm
+      ? String(settings.lastMonthlyResetYm).slice(0, 10)
+      : undefined,
+    gAgentPoohtraxId: settings.gAgentPoohtraxId
+      ? String(settings.gAgentPoohtraxId).trim().slice(0, 256)
+      : undefined,
+    gAgentGrottoId: settings.gAgentGrottoId
+      ? String(settings.gAgentGrottoId).trim().slice(0, 256)
+      : undefined,
+    lastGAgentSyncAt: settings.lastGAgentSyncAt
+      ? String(settings.lastGAgentSyncAt).slice(0, 40)
+      : undefined,
+    lastArchiveAuditAt: settings.lastArchiveAuditAt
+      ? String(settings.lastArchiveAuditAt).slice(0, 40)
+      : undefined,
     updatedAt: new Date().toISOString(),
-  };
+  });
 
   const path = `${SETTINGS_COLLECTION}/${TELEMETRY_DOC_ID}`;
   try {
@@ -516,18 +712,13 @@ export async function saveCloudTelemetrySettings(settings: {
   }
 }
 
-/**
- * 1-Click JSON Training Dataset Exporter
- * Bundles all historical ground truth observations (including Top-5 offers & market stats)
- * into a structured JSON file for trending analysis & calibration.
- */
 export function exportTrainingDataAsJSON(observations: MarketObservation[]): void {
   const exportPayload = {
     dataset: 'FARETASMIC! Flight Price Ground Truth Corpus',
     exportedAt: new Date().toISOString(),
     recordCount: observations.length,
     description:
-      'Empirical airline market pulls (best fare, Top-5 offers, min/median/max stats) paired with AeroFlux predictions',
+      'Empirical airline market pulls (G-Agent + 3-API Waterfall: best fare, Top-5 offers, min/median/max stats, window breakdowns)',
     observations,
   };
 
