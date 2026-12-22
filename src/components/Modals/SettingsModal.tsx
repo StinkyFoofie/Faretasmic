@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { AeroFluxHolidaysModal } from './AeroFluxHolidaysModal';
 import { APP_CONFIG } from '../../config';
-import { WaterfallStatusInfo } from '../../types';
+import { AirlineBagPerk, WaterfallStatusInfo } from '../../types';
 
 export interface SettingsSavePayload {
   lockThreshold: number;
@@ -11,10 +11,12 @@ export interface SettingsSavePayload {
   ignavFetches: number;
   gAgentPoohtraxId: string;
   gAgentGrottoId: string;
+  airlineBagPerks: AirlineBagPerk[];
 }
 
 interface SettingsModalProps {
   isOpen: boolean;
+  sheetsOnly?: boolean;
   serpapiFetches: number;
   scrappaFetches: number;
   ignavFetches: number;
@@ -24,6 +26,9 @@ interface SettingsModalProps {
   lockThreshold: number;
   gAgentPoohtraxId: string;
   gAgentGrottoId: string;
+  airlineBagPerks: AirlineBagPerk[];
+  isDeveloperMode: boolean;
+  onToggleDeveloperMode: (enabled: boolean) => void;
   waterfallStatus?: WaterfallStatusInfo | null;
   onSave: (payload: SettingsSavePayload) => void;
   onOpenOverride: () => void;
@@ -33,6 +38,7 @@ interface SettingsModalProps {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
+  sheetsOnly = false,
   serpapiFetches: initSerp,
   scrappaFetches: initScrappa,
   ignavFetches: initIgnav,
@@ -42,6 +48,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   lockThreshold: initialLockThreshold,
   gAgentPoohtraxId: initPoohtraxId,
   gAgentGrottoId: initGrottoId,
+  airlineBagPerks: initBagPerks,
+  isDeveloperMode,
+  onToggleDeveloperMode,
   waterfallStatus,
   onSave,
   onOpenOverride,
@@ -55,6 +64,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [ignavInput, setIgnavInput] = useState(initIgnav);
   const [poohtraxIdInput, setPoohtraxIdInput] = useState(initPoohtraxId);
   const [grottoIdInput, setGrottoIdInput] = useState(initGrottoId);
+  const [perksInput, setPerksInput] = useState<AirlineBagPerk[]>(initBagPerks);
+  const [newPerkCard, setNewPerkCard] = useState('');
+  const [newPerkAirline, setNewPerkAirline] = useState('');
+  const [newPerkBags, setNewPerkBags] = useState<number>(1);
   const [pingResult, setPingResult] = useState<Record<string, string>>({});
   const [isHolidaysModalOpen, setIsHolidaysModalOpen] = useState(false);
 
@@ -66,6 +79,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setIgnavInput(initIgnav);
     setPoohtraxIdInput(initPoohtraxId);
     setGrottoIdInput(initGrottoId);
+    setPerksInput(initBagPerks);
+    setNewPerkCard('');
+    setNewPerkAirline('');
+    setNewPerkBags(1);
     setPingResult({});
   }, [
     initialShieldEnabled,
@@ -75,8 +92,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     initIgnav,
     initPoohtraxId,
     initGrottoId,
+    initBagPerks,
     isOpen,
   ]);
+
+  useEffect(() => {
+    if (!isOpen || isHolidaysModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isHolidaysModalOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -145,14 +175,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div className="modal-overlay active" id="modal-settings" onClick={onClose}>
+    <div
+      className="modal-overlay active"
+      id="modal-settings"
+      style={sheetsOnly ? { zIndex: 1050 } : undefined}
+      onClick={onClose}
+    >
       <div
         className="modal-content"
         style={{ maxWidth: '600px', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header" style={{ justifyContent: 'center', position: 'relative' }}>
-          <span style={{ flex: 1, textAlign: 'center' }}>⚙️ SETTINGS</span>
+          <span style={{ flex: 1, textAlign: 'center' }}>
+            {sheetsOnly ? '🤖 G-AGENT GOOGLE SHEET IDs' : '⚙️ SETTINGS'}
+          </span>
           <button
             className="secondary-btn"
             style={{
@@ -174,8 +211,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="modal-body" style={{ overflowY: 'auto' }}>
           {/* SECTION 1: G-AGENT GOOGLE SHEET IDs (PRIMARY $0 ENGINE) */}
           <div className="form-group">
-            <label>🤖 G-AGENT GOOGLE SHEET IDs (PRIMARY • ∞ READ-ONLY)</label>
-            <div style={{ paddingLeft: '10px', marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {!sheetsOnly && <label>🤖 G-AGENT GOOGLE SHEET IDs (PRIMARY • ∞ READ-ONLY)</label>}
+            <div style={{ paddingLeft: sheetsOnly ? '0px' : '10px', marginTop: sheetsOnly ? '0px' : '8px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
                 Zero-login anonymous CSV viewer links. Changing CSV filenames in Drive will never break these Sheet IDs.
               </div>
@@ -191,7 +228,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
                   <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--accent)' }}>
-                    POOHTRAX (Active Daily Sheet — 48 cols)
+                    POOHTRAX (Active Daily Sheet — 51 cols)
                   </span>
                   <div style={{ display: 'flex', gap: '5px' }}>
                     <button
@@ -239,7 +276,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
                   <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--accent)' }}>
-                    SCROOGE GROTTO (Archive Sheet — 49 cols)
+                    SCROOGE GROTTO (Archive Sheet — 52 cols)
                   </span>
                   <div style={{ display: 'flex', gap: '5px' }}>
                     <button
@@ -278,10 +315,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
-          <hr style={{ border: 0, borderTop: '1px solid var(--border)' }} />
+          {!sheetsOnly && (
+            <>
+              <hr style={{ border: 0, borderTop: '1px solid var(--border)' }} />
 
-          {/* SECTION 2: 3-API WATERFALL BACKUP TELEMETRY */}
-          <div className="form-group">
+              {/* SECTION 2: 3-API WATERFALL BACKUP TELEMETRY */}
+              <div className="form-group">
             <label>⚡ 3-API WATERFALL BACKUP TELEMETRY (SPOT-CHECKS)</label>
             <div style={{ paddingLeft: '10px', marginTop: '8px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
@@ -493,6 +532,147 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <hr style={{ border: 0, borderTop: '1px solid var(--border)' }} />
 
+          {/* SECTION 3.5: MY AIRLINE BAG PERKS (CREDIT CARDS) */}
+          <div className="form-group">
+            <label>💳 MY AIRLINE BAG PERKS (CREDIT CARDS)</label>
+            <div style={{ paddingLeft: '10px', marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                Applies free checked bags in Tikimetry &amp; Offer Rankings when <strong>💳 Card Perks</strong> is ON. Matches the <strong>operating airline</strong> only (codeshare-safe).
+              </div>
+
+              {perksInput.length === 0 ? (
+                <div
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius)',
+                    background: 'var(--bg-input)',
+                    border: '1px dashed var(--border)',
+                    fontSize: '11.5px',
+                    color: 'var(--text-muted)',
+                  }}
+                >
+                  No airline credit card bag perks configured yet. Add one below!
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {perksInput.map((perk) => (
+                    <div
+                      key={perk.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '8px 10px',
+                        background: 'var(--bg-input)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 'var(--radius)',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-main)' }}>
+                          💳 {perk.cardName}{' '}
+                          <span
+                            style={{
+                              fontSize: '10px',
+                              fontFamily: 'monospace',
+                              padding: '1px 5px',
+                              borderRadius: '4px',
+                              background: 'rgba(16, 185, 129, 0.16)',
+                              color: 'var(--success)',
+                              border: '1px solid rgba(16, 185, 129, 0.3)',
+                              marginLeft: '4px',
+                            }}
+                          >
+                            {perk.airlineCode} operated
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                          {perk.freeBags} free checked bag{perk.freeBags > 1 ? 's' : ''} per passenger
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        onClick={() => setPerksInput((prev) => prev.filter((p) => p.id !== perk.id))}
+                        style={{ padding: '3px 8px', fontSize: '10.5px', color: 'var(--danger)' }}
+                        title="Remove card perk"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Quick Add Card Perk Row */}
+              <div
+                style={{
+                  display: 'flex',
+                  gap: '6px',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  marginTop: '2px',
+                }}
+              >
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="Card name (e.g. Aeroplan Visa)"
+                  value={newPerkCard}
+                  maxLength={60}
+                  onChange={(e) => setNewPerkCard(e.target.value)}
+                  style={{ flex: '1 1 160px', height: '32px', fontSize: '11.5px', padding: '4px 8px' }}
+                />
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="IATA (AC)"
+                  value={newPerkAirline}
+                  maxLength={2}
+                  onChange={(e) => setNewPerkAirline(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                  style={{ width: '74px', height: '32px', fontSize: '11.5px', textAlign: 'center', fontFamily: 'monospace', padding: '4px 6px' }}
+                />
+                <select
+                  className="form-control"
+                  value={newPerkBags}
+                  onChange={(e) => setNewPerkBags(Number(e.target.value) || 1)}
+                  style={{ width: '92px', height: '32px', fontSize: '11.5px', padding: '4px 6px' }}
+                >
+                  <option value={1}>1 Free Bag</option>
+                  <option value={2}>2 Free Bags</option>
+                </select>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  disabled={!newPerkCard.trim() || newPerkAirline.trim().length !== 2}
+                  onClick={() => {
+                    const card = newPerkCard.trim().slice(0, 60);
+                    const code = newPerkAirline.trim().toUpperCase().slice(0, 2);
+                    if (!card || code.length !== 2) return;
+                    setPerksInput((prev) => [
+                      ...prev,
+                      {
+                        id: `perk_${code.toLowerCase()}_${Date.now()}`,
+                        cardName: card,
+                        airlineCode: code,
+                        freeBags: newPerkBags,
+                      },
+                    ]);
+                    setNewPerkCard('');
+                    setNewPerkAirline('');
+                    setNewPerkBags(1);
+                  }}
+                  style={{ height: '32px', padding: '0 10px', fontSize: '11px', fontWeight: 800 }}
+                >
+                  + Add
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <hr style={{ border: 0, borderTop: '1px solid var(--border)' }} />
+
           {/* SECTION 4: AEROFLUX */}
           <div className="form-group">
             <label>AEROFLUX</label>
@@ -518,6 +698,72 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             </div>
           </div>
+
+          <hr style={{ border: 0, borderTop: '1px solid var(--border)' }} />
+
+          {/* SECTION 5: DEVELOPER'S MODE */}
+          <div className="form-group">
+            <label>🛠️ DEVELOPER&apos;S MODE</label>
+            <div style={{ paddingLeft: '10px', marginTop: '8px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                  padding: '10px 12px',
+                  background: 'var(--bg-input)',
+                  border: isDeveloperMode ? '1px solid var(--accent)' : '1px solid var(--border)',
+                  borderRadius: 'var(--radius)',
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-main)' }}>
+                    Enable Developer&apos;s Mode
+                  </div>
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '3px', lineHeight: 1.4 }}>
+                    Adds the 🌱 Seed QA Sandbox route (non-archiveable) and shows the 🌀 Fauxrecast button in the header.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  id="toggle-developer-mode"
+                  role="switch"
+                  aria-checked={isDeveloperMode}
+                  aria-label="Toggle Developer's Mode"
+                  onClick={() => onToggleDeveloperMode(!isDeveloperMode)}
+                  style={{
+                    position: 'relative',
+                    width: '46px',
+                    height: '26px',
+                    borderRadius: '13px',
+                    border: isDeveloperMode ? '1px solid var(--accent)' : '1px solid var(--border)',
+                    background: isDeveloperMode ? 'var(--accent)' : 'var(--bg-surface)',
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                    padding: 0,
+                    transition: 'background 0.2s ease, border-color 0.2s ease',
+                  }}
+                >
+                  <span
+                    style={{
+                      position: 'absolute',
+                      top: '2px',
+                      left: isDeveloperMode ? '22px' : '2px',
+                      width: '20px',
+                      height: '20px',
+                      borderRadius: '50%',
+                      background: isDeveloperMode ? 'var(--bg-base)' : 'var(--text-muted)',
+                      transition: 'left 0.2s ease, background 0.2s ease',
+                      boxShadow: '0 1px 3px rgba(0,0,0,0.35)',
+                    }}
+                  />
+                </button>
+              </div>
+            </div>
+          </div>
+            </>
+          )}
         </div>
 
         <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
@@ -535,6 +781,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 ignavFetches: Math.max(0, ignavInput || 0),
                 gAgentPoohtraxId: poohtraxIdInput.trim(),
                 gAgentGrottoId: grottoIdInput.trim(),
+                airlineBagPerks: perksInput,
               })
             }
           >

@@ -6,21 +6,25 @@ import {
   OfferSummary,
   Route,
   StopFilter,
+  TrackingMode,
   TripType,
+  WindowDateCandidate,
   WindowDateEntry,
 } from '../types';
 import { MarketObservation } from '../services/marketVault';
 import { AIRPORT_DICTIONARY } from '../config';
+import { SEED_ROUTE_ID, generateAeroFluxTrajectory } from './aeroflux';
 
 // ============================================================================
 // FARETASMIC! v6 G-AGENT CSV PARSER, DIFF ENGINE & ARCHIVE RECONCILER
-// Strictly aligned with 48-col POOHTRAX + 49-col Scrooge Grotto CSV contract
+// Strictly aligned with 51-col POOHTRAX + 52-col Scrooge Grotto CSV contract
 // ============================================================================
 
 export interface ParsedGAgentRow {
   rowNumber: number;
   poohtraxId: string;
   tripName: string;
+  trackingMode?: TrackingMode;
   primaryKey: string; // poohtraxId || routeId
   timestamp: string;
   timestampNominal: string;
@@ -41,6 +45,7 @@ export interface ParsedGAgentRow {
   cabin: CabinClass;
   rank: number;
   airline: string;
+  operatingAirlineCode: string;
   operatingAirline: string;
   flightNumber: string;
   aircraft: string;
@@ -57,11 +62,12 @@ export interface ParsedGAgentRow {
   returnArriveTime: string;
   basePrice: number;
   currency: CurrencyType;
+  rawCurrency: string;
   fareClass: string;
   carryOnIncluded: boolean;
   freeBagsCount: number;
   bagFee: number;
-  fxCadToUsd: number;
+  fxToUsd: number;
   effectiveUsdWith1Bag: number;
   typicalLowUsd?: number;
   typicalHighUsd?: number;
@@ -75,7 +81,6 @@ export interface ParsedGAgentRow {
   archivedAt?: string;
   compositeKey: string;
   comparableBaseUsd: number;
-  wasShiftHealed: boolean;
 }
 
 export interface GAgentRowWarning {
@@ -104,6 +109,7 @@ export interface DiscoveredNewPooh {
   primaryKey: string;
   poohtraxId: string;
   agentRouteId: string;
+  trackingMode?: TrackingMode;
   sheetTripName: string;
   isDefaultTripName: boolean;
   suggestedTag: string;
@@ -129,6 +135,7 @@ export interface AutoLinkPooh {
   primaryKey: string;
   poohtraxId: string;
   agentRouteId: string;
+  trackingMode?: TrackingMode;
   sheetTripName: string;
   isDefaultTripName: boolean;
   travelWindow: string;
@@ -334,13 +341,38 @@ function normalizeCabin(raw: string): CabinClass {
 
 function normalizeStatus(raw: string): GAgentRowStatus {
   const s = String(raw || '').trim().toLowerCase();
-  if (!s || s === 'bookable' || s === 'active') return 'Bookable';
+  if (!s || s === 'bookable') return 'Bookable';
   if (s === 'sold out' || s === 'sold_out' || s === 'soldout') return 'Sold Out';
   if (s === 'unavailable' || s === 'not available') return 'Unavailable';
   if (s === 'canceled' || s === 'cancelled') return 'Canceled';
   if (s === 'unverified') return 'Unverified';
   if (s === 'error' || s === 'failed') return 'Error';
   return 'Unverified';
+}
+
+function normalizeTrackingMode(raw: string): TrackingMode | undefined {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s === 'lightning lane') return 'Lightning Lane';
+  if (s === 'park hopper') return 'Park Hopper';
+  return undefined;
+}
+
+function parseDurationToMinutes(raw: string): number {
+  const cleaned = String(raw || '').trim();
+  if (!cleaned) return 0;
+  // Pure numeric minutes
+  if (/^\d+(\.\d+)?$/.test(cleaned)) {
+    return Math.max(0, Math.round(Number(cleaned)));
+  }
+  // Formats like "6h 04m", "5h 50m", "6h", "45m"
+  const hrMatch = cleaned.match(/(\d+)\s*h/i);
+  const minMatch = cleaned.match(/(\d+)\s*m/i);
+  if (hrMatch || minMatch) {
+    const hrs = hrMatch ? Number(hrMatch[1]) : 0;
+    const mins = minMatch ? Number(minMatch[1]) : 0;
+    return Math.max(0, hrs * 60 + mins);
+  }
+  return 0;
 }
 
 function parseBool(raw: string): boolean {
@@ -417,29 +449,13 @@ export function parseGAgentCsv(csvText: string): GAgentParseResult {
   headers.forEach((h, i) => idxMap.set(h, i));
 
   const hasArchivedAtColumn = idxMap.has('archived_at');
-  const returnStopsIdx = idxMap.get('return_stops') ?? -1;
 
   const warnings: GAgentRowWarning[] = [];
   const dedupMap = new Map<string, ParsedGAgentRow>();
-  let healedShiftRows = 0;
   let latestTimestamp: string | null = null;
 
   for (let r = 1; r < matrix.length; r++) {
-    let cols = [...matrix[r]];
-    let wasShiftHealed = false;
-
-    // Auto-heal the historical `","` return_stops shift bug (shifts cols 29..48 left by 1)
-    if (
-      returnStopsIdx >= 0 &&
-      cols.length === headers.length - 1 &&
-      typeof cols[returnStopsIdx] === 'string' &&
-      cols[returnStopsIdx].includes(',')
-    ) {
-      const [left, ...rest] = cols[returnStopsIdx].split(',');
-      cols.splice(returnStopsIdx, 1, left, rest.join(','));
-      wasShiftHealed = true;
-      healedShiftRows++;
-    }
+    const cols = matrix[r];
 
     const get = (name: string): string => {
       const i = idxMap.get(name);
@@ -448,7 +464,8 @@ export function parseGAgentCsv(csvText: string): GAgentParseResult {
 
     const poohtraxId = get('poohtrax_id').slice(0, 40);
     const tripName = get('trip_name').slice(0, 120);
-    const timestamp = get('timestamp');
+    const trackingMode = normalizeTrackingMode(get('tracking_mode'));
+    const timestamp = get('timestamp_actual');
     const timestampNominal = get('timestamp_nominal') || timestamp;
     const routeId = get('route_id');
     const primaryKey = poohtraxId || routeId;
@@ -480,23 +497,31 @@ export function parseGAgentCsv(csvText: string): GAgentParseResult {
     const operatingAirlineRaw = get('operating_airline') || airlineRaw;
     const flightNumberRaw = get('flight_number');
     const carrierCode = normalizeAirlineCode(airlineRaw, flightNumberRaw);
+    const operatingAirlineCode = normalizeAirlineCode(operatingAirlineRaw, '');
     const flightNumOnly = normalizeFlightNumberOnly(flightNumberRaw, carrierCode);
     const rank = Math.max(1, Math.round(parseNum(get('rank'), 1)));
     const fareClass = get('fare_class');
     const returnDate = get('return_date').slice(0, 10);
     const basePrice = parseNum(get('base_price'), 0);
-    const currencyRaw = get('currency').toUpperCase();
-    const currency: CurrencyType = currencyRaw === 'CAD' ? 'CAD' : 'USD';
-    const fxCadToUsd = parseNum(get('fx_cad_to_usd'), currency === 'CAD' ? 0.72 : 1);
+    const rawCurrency = get('currency').toUpperCase() || 'USD';
+    const currency: CurrencyType = rawCurrency === 'CAD' ? 'CAD' : 'USD';
+    const fxToUsd = parseNum(
+      get('fx_to_usd'),
+      rawCurrency === 'USD' ? 1 : rawCurrency === 'CAD' ? 0.72 : 1
+    );
+    const freeBagsCount = Math.max(0, Math.round(parseNum(get('free_bags_count'), 0)));
     const bagFee = parseNum(get('bag_fee'), 0);
+    const publicBag1Fee = freeBagsCount >= 1 ? 0 : bagFee;
     const effectiveUsdWith1Bag = parseNum(
       get('effective_usd_with_1bag'),
-      currency === 'CAD' ? Math.round((basePrice + bagFee) * fxCadToUsd * 100) / 100 : basePrice + bagFee
+      rawCurrency === 'USD'
+        ? Math.round((basePrice + publicBag1Fee) * 100) / 100
+        : Math.round((basePrice + publicBag1Fee) * fxToUsd * 100) / 100
     );
     const comparableBaseUsd =
-      currency === 'CAD' && fxCadToUsd > 0
-        ? Math.round(basePrice * fxCadToUsd * 100) / 100
-        : Math.round(basePrice * 100) / 100;
+      rawCurrency === 'USD'
+        ? Math.round(basePrice * 100) / 100
+        : Math.round(basePrice * (fxToUsd > 0 ? fxToUsd : 1) * 100) / 100;
 
     if (status === 'Canceled' || status === 'Unverified' || status === 'Error') {
       warnings.push({
@@ -531,10 +556,24 @@ export function parseGAgentCsv(csvText: string): GAgentParseResult {
       fareClass || 'STD',
     ].join('|');
 
+    const departTime = get('departure_time');
+    const arriveTime = get('arrival_time');
+    const durationMin = parseDurationToMinutes(get('duration'));
+    const returnDurationMin = parseDurationToMinutes(get('return_duration'));
+
+    // Compute daysOut from timestamp_actual -> departure_date if not explicit
+    const depMs = new Date(`${departureDate}T00:00:00Z`).getTime();
+    const obsMs = new Date((timestamp || timestampNominal || '').slice(0, 10) + 'T00:00:00Z').getTime();
+    const computedDaysOut =
+      !Number.isNaN(depMs) && !Number.isNaN(obsMs)
+        ? Math.max(0, Math.round((depMs - obsMs) / 86_400_000))
+        : 0;
+
     const parsedRow: ParsedGAgentRow = {
       rowNumber: r + 1,
       poohtraxId,
       tripName,
+      trackingMode,
       primaryKey,
       timestamp: timestamp || timestampNominal || new Date().toISOString(),
       timestampNominal: timestampNominal || timestamp || new Date().toISOString(),
@@ -549,47 +588,48 @@ export function parseGAgentCsv(csvText: string): GAgentParseResult {
       travelWindow: get('travel_window'),
       departureDate,
       returnDate,
-      daysOut: Math.round(parseNum(get('days_out'), 0)),
-      dayOfWeek: get('day_of_week'),
+      daysOut: computedDaysOut,
+      dayOfWeek: '',
       pax: Math.max(1, Math.min(9, Math.round(parseNum(get('pax'), 1)))),
       cabin: normalizeCabin(get('cabin')),
       rank,
       airline: carrierCode,
+      operatingAirlineCode,
       operatingAirline: expandAirlineDisplayName(operatingAirlineRaw),
       flightNumber: flightNumOnly,
       aircraft: get('aircraft'),
       stops: Math.max(0, Math.round(parseNum(get('stops'), 0))),
       layoverAirports: get('layover_airports'),
-      durationMin: Math.max(0, Math.round(parseNum(get('duration_min'), 0))),
-      departTime: get('depart_time'),
-      arriveTime: get('arrive_time'),
+      durationMin,
+      departTime,
+      arriveTime,
       returnAirline: get('return_airline'),
-      returnFlightNumber: get('return_flight_number'),
+      returnFlightNumber: '',
       returnStops: Math.max(0, Math.round(parseNum(get('return_stops'), 0))),
-      returnDurationMin: Math.max(0, Math.round(parseNum(get('return_duration_min'), 0))),
-      returnDepartTime: get('return_depart_time'),
-      returnArriveTime: get('return_arrive_time'),
+      returnDurationMin,
+      returnDepartTime: '',
+      returnArriveTime: '',
       basePrice,
       currency,
+      rawCurrency,
       fareClass,
       carryOnIncluded: parseBool(get('carry_on_included')),
-      freeBagsCount: Math.max(0, Math.round(parseNum(get('free_bags_count'), 0))),
+      freeBagsCount,
       bagFee,
-      fxCadToUsd,
+      fxToUsd,
       effectiveUsdWith1Bag,
       typicalLowUsd: parseOptionalNum(get('typical_low_usd')),
       typicalHighUsd: parseOptionalNum(get('typical_high_usd')),
       priceLevel: get('price_level'),
       bestValueDate: get('best_value_date'),
-      googleFlightInsight: get('google_flight_insight'),
-      bookingUrl: get('booking_url'),
+      googleFlightInsight: get('google_flight_insights'),
+      bookingUrl: /^https?:\/\//i.test(get('booking_url')) ? get('booking_url') : '',
       status,
       rawStatus,
       notes: get('notes'),
       archivedAt: get('archived_at') || undefined,
       compositeKey,
       comparableBaseUsd,
-      wasShiftHealed,
     };
 
     dedupMap.set(compositeKey, parsedRow);
@@ -602,7 +642,7 @@ export function parseGAgentCsv(csvText: string): GAgentParseResult {
     headers,
     totalRows: Math.max(0, matrix.length - 1),
     dedupedRows: allValidRows.length,
-    healedShiftRows,
+    healedShiftRows: 0,
     hasArchivedAtColumn,
     statusCounts: emptyStatusCounts,
     warnings,
@@ -639,8 +679,8 @@ export function groupRowsIntoObservations(
     const sorted = [...groupRows].sort((a, b) => a.comparableBaseUsd - b.comparableBaseUsd);
     const winner = sorted[0];
 
-    // Check if the entire run is purely CAD or mixed/USD
-    const allCad = sorted.every((r) => r.currency === 'CAD');
+    // Check if the entire run is purely CAD or mixed/USD (non-CAD/USD converted via fx_to_usd)
+    const allCad = sorted.every((r) => r.rawCurrency === 'CAD');
     const obsCurrency: CurrencyType = allCad ? 'CAD' : 'USD';
     const priceInObsCurrency = (r: ParsedGAgentRow): number =>
       obsCurrency === 'CAD' ? Math.round(r.basePrice * 100) / 100 : r.comparableBaseUsd;
@@ -673,7 +713,9 @@ export function groupRowsIntoObservations(
       ignavId: sanitizeFirestoreId(`ga_${r.routeId}_${r.departureDate}_${r.airline}${r.flightNumber}`, 120),
       amount: Math.round(r.basePrice * 100) / 100,
       currency: r.currency,
+      ...(r.rawCurrency && r.rawCurrency !== r.currency ? { rawCurrency: r.rawCurrency } : {}),
       carrierCode: r.airline,
+      operatingCarrierCode: r.operatingAirlineCode,
       flightNumber: r.flightNumber,
       operatingCarrier: r.operatingAirline.slice(0, 80),
       stops: r.stops,
@@ -687,34 +729,62 @@ export function groupRowsIntoObservations(
       carryOnIncluded: r.carryOnIncluded,
       freeBagsCount: r.freeBagsCount,
       bagFee: r.bagFee,
-      fxCadToUsd: r.fxCadToUsd,
+      fxToUsd: r.fxToUsd,
       effectiveUsdWith1Bag: r.effectiveUsdWith1Bag,
       ...(r.bookingUrl ? { bookingUrl: r.bookingUrl.slice(0, 500) } : {}),
       departureDate: r.departureDate,
       ...(r.priceLevel ? { priceLevel: r.priceLevel.slice(0, 30) } : {}),
     }));
 
-    // Compact per-date window breakdown (best offer per departure_date, up to 31 dates)
-    const byDate = new Map<string, ParsedGAgentRow>();
+    // Compact per-date window breakdown WITH up to 5 carrier candidates per date
+    // so Base / 1 Bag / 2 Bags + Card Perks can dynamically re-rank winners per date!
+    const rowsByDate = new Map<string, ParsedGAgentRow[]>();
     for (const r of sorted) {
-      if (!byDate.has(r.departureDate)) {
-        byDate.set(r.departureDate, r);
-      }
+      const list = rowsByDate.get(r.departureDate);
+      if (list) list.push(r);
+      else rowsByDate.set(r.departureDate, [r]);
     }
-    const windowDateMatrix: WindowDateEntry[] = Array.from(byDate.values())
-      .sort((a, b) => a.departureDate.localeCompare(b.departureDate))
+    const windowDateMatrix: WindowDateEntry[] = Array.from(rowsByDate.entries())
+      .sort(([dA], [dB]) => dA.localeCompare(dB))
       .slice(0, 31)
-      .map((r) => ({
-        depDate: r.departureDate,
-        ...(r.returnDate ? { retDate: r.returnDate } : {}),
-        basePrice: Math.round(r.basePrice * 100) / 100,
-        currency: r.currency,
-        effectiveUsdWith1Bag: r.effectiveUsdWith1Bag,
-        carrierCode: r.airline,
-        flightNumber: r.flightNumber,
-        stops: r.stops,
-        ...(r.priceLevel ? { priceLevel: r.priceLevel.slice(0, 30) } : {}),
-      }));
+      .map(([, dayRows]) => {
+        const best = dayRows[0];
+        const candidates: WindowDateCandidate[] = dayRows.slice(0, 5).map((r) => ({
+          carrierCode: r.airline,
+          operatingCarrierCode: r.operatingAirlineCode,
+          operatingCarrier: r.operatingAirline.slice(0, 80),
+          flightNumber: r.flightNumber,
+          basePrice: Math.round(r.basePrice * 100) / 100,
+          currency: r.currency,
+          ...(r.rawCurrency && r.rawCurrency !== r.currency ? { rawCurrency: r.rawCurrency } : {}),
+          fxToUsd: r.fxToUsd,
+          freeBagsCount: r.freeBagsCount,
+          bagFee: r.bagFee,
+          effectiveUsdWith1Bag: r.effectiveUsdWith1Bag,
+          stops: r.stops,
+          durationMinutes: r.durationMin,
+          ...(r.departTime ? { departureTime: r.departTime.slice(0, 20) } : {}),
+          ...(r.priceLevel ? { priceLevel: r.priceLevel.slice(0, 30) } : {}),
+          ...(r.bookingUrl ? { bookingUrl: r.bookingUrl.slice(0, 500) } : {}),
+        }));
+        return {
+          depDate: best.departureDate,
+          ...(best.returnDate ? { retDate: best.returnDate } : {}),
+          basePrice: Math.round(best.basePrice * 100) / 100,
+          currency: best.currency,
+          ...(best.rawCurrency && best.rawCurrency !== best.currency ? { rawCurrency: best.rawCurrency } : {}),
+          fxToUsd: best.fxToUsd,
+          freeBagsCount: best.freeBagsCount,
+          bagFee: best.bagFee,
+          effectiveUsdWith1Bag: best.effectiveUsdWith1Bag,
+          carrierCode: best.airline,
+          operatingCarrierCode: best.operatingAirlineCode,
+          flightNumber: best.flightNumber,
+          stops: best.stops,
+          ...(best.priceLevel ? { priceLevel: best.priceLevel.slice(0, 30) } : {}),
+          candidates,
+        };
+      });
 
     const obsId = buildGAgentObservationId(winner.primaryKey, winner.timestampNominal);
     const resolvedRouteId = routeIdResolver
@@ -729,6 +799,7 @@ export function groupRowsIntoObservations(
     const insightRow = sorted.find((r) => r.googleFlightInsight);
     const bestValRow = sorted.find((r) => r.bestValueDate);
     const archivedRow = sorted.find((r) => r.archivedAt);
+    const modeRow = sorted.find((r) => r.trackingMode);
 
     const stopFilter: StopFilter = sorted.every((r) => r.stops === 0)
       ? 'nonstop'
@@ -770,6 +841,7 @@ export function groupRowsIntoObservations(
       // v6 G-Agent rich fields
       provider: 'g_agent',
       sourceSheet,
+      ...(modeRow?.trackingMode ? { trackingMode: modeRow.trackingMode } : {}),
       ...(winner.poohtraxId ? { poohtraxId: winner.poohtraxId.slice(0, 40) } : {}),
       ...(winner.tripName ? { tripName: winner.tripName.slice(0, 120) } : {}),
       agentRouteId: winner.routeId.slice(0, 128),
@@ -778,7 +850,7 @@ export function groupRowsIntoObservations(
       driftMinutes: winner.driftMinutes,
       effectiveUsdWith1Bag: winner.effectiveUsdWith1Bag,
       bagFee: winner.bagFee,
-      fxCadToUsd: winner.fxCadToUsd,
+      fxToUsd: winner.fxToUsd,
       carryOnIncluded: winner.carryOnIncluded,
       freeBagsCount: winner.freeBagsCount,
       ...(typicalLowRow?.typicalLowUsd !== undefined ? { typicalLowUsd: typicalLowRow.typicalLowUsd } : {}),
@@ -813,6 +885,8 @@ function datesWithinWindow(targetDep: string, minDep: string, maxDep: string): b
 }
 
 function hasObservationChanged(existing: MarketObservation, incoming: MarketObservation): boolean {
+  const existingHasCandidates = Boolean(existing.windowDateMatrix?.[0]?.candidates?.length);
+  const incomingHasCandidates = Boolean(incoming.windowDateMatrix?.[0]?.candidates?.length);
   return (
     Math.abs((existing.observedLowestFare || 0) - (incoming.observedLowestFare || 0)) > 0.01 ||
     (existing.marketStats?.offerCount || 0) !== (incoming.marketStats?.offerCount || 0) ||
@@ -821,7 +895,17 @@ function hasObservationChanged(existing: MarketObservation, incoming: MarketObse
     (existing.typicalHighUsd ?? null) !== (incoming.typicalHighUsd ?? null) ||
     (existing.carrierCode || '') !== (incoming.carrierCode || '') ||
     (existing.poohtraxId || '') !== (incoming.poohtraxId || '') ||
-    (existing.tripName || '') !== (incoming.tripName || '')
+    (existing.tripName || '') !== (incoming.tripName || '') ||
+    (existing.trackingMode || '') !== (incoming.trackingMode || '') ||
+    (existing.bagFee ?? null) !== (incoming.bagFee ?? null) ||
+    (existing.freeBagsCount ?? null) !== (incoming.freeBagsCount ?? null) ||
+    (existing.fxToUsd ?? null) !== (incoming.fxToUsd ?? null) ||
+    Math.abs((existing.effectiveUsdWith1Bag || 0) - (incoming.effectiveUsdWith1Bag || 0)) > 0.01 ||
+    (existing.googleFlightInsight || '') !== (incoming.googleFlightInsight || '') ||
+    (existing.priceLevel || '') !== (incoming.priceLevel || '') ||
+    (existing.bestValueDate || '') !== (incoming.bestValueDate || '') ||
+    (existing.durationMinutes || 0) !== (incoming.durationMinutes || 0) ||
+    existingHasCandidates !== incomingHasCandidates
   );
 }
 
@@ -895,9 +979,10 @@ export function buildPoohtraxSyncPlan(
       continue;
     }
 
-    // 2. Auto-link match against manual/API Pooh (origin, dest, cabin, tripType, date inside window)
+    // 2. Auto-link match against manual/API Pooh (origin, dest, cabin, tripType, date inside window; never pair Seed)
     const candidate = existingRoutes.find(
       (r) =>
+        r.id !== SEED_ROUTE_ID &&
         !usedRouteIds.has(r.id) &&
         r.origin.toUpperCase() === latestRow.origin &&
         r.dest.toUpperCase() === latestRow.destination &&
@@ -919,6 +1004,7 @@ export function buildPoohtraxSyncPlan(
         primaryKey,
         poohtraxId: latestRow.poohtraxId,
         agentRouteId: latestRow.routeId,
+        trackingMode: latestRow.trackingMode,
         sheetTripName: latestSheetTripName,
         isDefaultTripName: latestIsDefaultName,
         travelWindow: latestRow.travelWindow,
@@ -975,7 +1061,7 @@ export function buildPoohtraxSyncPlan(
     if (!existing) {
       newObservations.push(obs);
     } else if (existing.provider === 'g_agent' && hasObservationChanged(existing, obs)) {
-      updatedObservations.push({ ...obs, id: existing.id });
+      updatedObservations.push({ ...obs, id: existing.id, createdAt: existing.createdAt || obs.createdAt });
     } else {
       unchangedCount++;
     }
@@ -1011,6 +1097,7 @@ export function buildPoohtraxSyncPlan(
       primaryKey,
       poohtraxId: latestRow.poohtraxId,
       agentRouteId: latestRow.routeId,
+      trackingMode: latestRow.trackingMode,
       sheetTripName,
       isDefaultTripName,
       suggestedTag: suggestedTag.slice(0, 120),
@@ -1050,9 +1137,9 @@ export function buildPoohtraxSyncPlan(
       lastAgentPullAt: r.lastAgentPullAt || r.latestPullAt,
     }));
 
-  // Identify manual/API Poohs still waiting for G-Agent handoff
+  // Identify manual/API Poohs still waiting for G-Agent handoff (never include Seed route)
   const pendingAgentRoutes: Route[] = existingRoutes.filter(
-    (r) => r.trackingSource !== 'agent' && !usedRouteIds.has(r.id)
+    (r) => r.id !== SEED_ROUTE_ID && r.trackingSource !== 'agent' && !usedRouteIds.has(r.id)
   );
 
   return {
@@ -1132,7 +1219,7 @@ export function buildArchiveReconcilePlan(
       }
       editedObservations.push({
         existing,
-        incoming: { ...incoming, id: existing.id },
+        incoming: { ...incoming, id: existing.id, createdAt: existing.createdAt || incoming.createdAt },
         diffSummary: diffs.join(' • ') || 'Metadata refreshed',
       });
     } else {
@@ -1150,8 +1237,9 @@ export function buildArchiveReconcilePlan(
   const archivedSet = new Set(archivedAgentRouteIds);
   const activePoohsFoundInArchive = existingRoutes.filter(
     (r) =>
-      (r.poohtraxId && archivedSet.has(r.poohtraxId)) ||
-      (r.agentRouteId && archivedSet.has(r.agentRouteId))
+      r.id !== SEED_ROUTE_ID &&
+      ((r.poohtraxId && archivedSet.has(r.poohtraxId)) ||
+        (r.agentRouteId && archivedSet.has(r.agentRouteId)))
   );
 
   return {
@@ -1169,15 +1257,36 @@ export function buildArchiveReconcilePlan(
 // ============================================================================
 export function createRouteFromDiscoveredPooh(
   discovered: DiscoveredNewPooh,
-  customTag: string,
-  allObsForRoute: MarketObservation[]
+  customTag = '',
+  allObsForRoute: MarketObservation[] = []
 ): Route {
-  const finalTag = customTag.trim() || discovered.suggestedTag;
+  const finalTag = (customTag || '').trim() || discovered.suggestedTag;
   const isCustomNamed = finalTag !== discovered.suggestedTag;
   const sortedObs = [...allObsForRoute].sort((a, b) => a.observedAt.localeCompare(b.observedAt));
-  const dataPoints = sortedObs.map((o) => Math.round(o.observedLowestFare));
   const latest = sortedObs[sortedObs.length - 1] || discovered.latestObservation;
   const currentPrice = Math.round(latest.observedLowestFare);
+  const horizon =
+    latest.windowDateMatrix && latest.windowDateMatrix.length >= 2
+      ? Math.min(90, Math.max(2, latest.windowDateMatrix.length))
+      : 14;
+
+  // Build a full 14-day AeroFlux forward curve anchored exact-to-the-dollar at day 0 = currentPrice
+  const sim = generateAeroFluxTrajectory(
+    {
+      origin: discovered.origin,
+      dest: discovered.dest,
+      horizon,
+      currency: discovered.currency,
+      cabin: discovered.cabin,
+      pax: discovered.pax,
+      depDate: discovered.depDate,
+    },
+    { seedBasePrice: currentPrice }
+  );
+  const scaleRatio = currentPrice / Math.max(1, sim.dataPoints[0] || currentPrice);
+  const forecastDataPoints = sim.dataPoints.map((pt, idx) =>
+    idx === 0 ? currentPrice : Math.round(Math.max(49, pt * scaleRatio))
+  );
 
   const historyLog = sortedObs
     .slice(-10)
@@ -1193,10 +1302,11 @@ export function createRouteFromDiscoveredPooh(
     origin: discovered.origin,
     dest: discovered.dest,
     currency: discovered.currency,
-    horizon: Math.max(14, dataPoints.length + 14),
+    horizon,
     trackingDuration: 60,
     currentPrice,
-    dataPoints: dataPoints.length > 0 ? dataPoints : [currentPrice],
+    dataPoints: forecastDataPoints,
+    holidayDays: sim.holidayDays,
     historyLog,
     tripType: discovered.tripType,
     depDate: discovered.depDate,
@@ -1211,14 +1321,16 @@ export function createRouteFromDiscoveredPooh(
     latestNote: latest.googleFlightInsight
       ? `🤖 G-Agent: ${latest.googleFlightInsight.slice(0, 240)}`
       : `🤖 G-Agent: ${latest.carrierCode} ${latest.flightNumber} ($${currentPrice} ${latest.currency})`,
-    verifiedSpots: sortedObs.slice(-20).map((o, idx) => ({
-      dayIndex: idx,
-      price: Math.round(o.observedLowestFare),
-      date: o.observedAt.slice(0, 10),
-      carrier: `${o.carrierCode} ${o.flightNumber}`,
-      note: o.priceLevel ? `G-Agent (${o.priceLevel})` : 'G-Agent Verified',
-      cabin: o.cabin,
-    })),
+    verifiedSpots: [
+      {
+        dayIndex: 0,
+        price: currentPrice,
+        date: latest.observedAt.slice(0, 10),
+        carrier: `${latest.carrierCode} ${latest.flightNumber}`,
+        note: latest.priceLevel ? `G-Agent (${latest.priceLevel})` : 'G-Agent Verified',
+        cabin: latest.cabin,
+      },
+    ],
     cabinAnchors: {
       [discovered.cabin]: currentPrice,
     },
@@ -1227,6 +1339,7 @@ export function createRouteFromDiscoveredPooh(
     latestPullAt: latest.observedAt,
     updatedAt: new Date().toISOString(),
     trackingSource: 'agent',
+    trackingMode: discovered.trackingMode || latest.trackingMode,
     poohtraxId: discovered.poohtraxId || undefined,
     agentRouteId: discovered.agentRouteId,
     lastSheetTripName: discovered.sheetTripName || undefined,
@@ -1254,11 +1367,17 @@ export function formatRouteForGAgentCopy(route: Route): string {
   const suggestedId = `${route.origin}-${route.dest}-${(route.depDate || '').replace(/-/g, '')}${
     route.retDate ? `-${route.retDate.replace(/-/g, '')}` : ''
   }`;
+  const modeLabel =
+    route.trackingMode ||
+    (route.airlines && route.airlines.length > 0 && route.airlines.length <= 2
+      ? 'Lightning Lane'
+      : 'Park Hopper');
 
   return [
     `Add new route to POOHTRAX:`,
     `- poohtrax_id: ${route.poohtraxId || '(assign next POOH-XXX)'}`,
     `- trip_name: ${route.tag}`,
+    `- tracking_mode: ${modeLabel}`,
     `- route_id: ${suggestedId}`,
     `- trip_type: ${tripLabel}`,
     `- origin: ${route.origin}`,

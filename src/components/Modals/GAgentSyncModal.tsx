@@ -85,11 +85,13 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
     setPastedCsv('');
   }, [isOpen, initialTab]);
 
-  // Escape key closes modal cleanly
+  // Escape key closes modal cleanly (only when no child modal like Sheet IDs is stacked above it)
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !document.getElementById('modal-settings')) {
+        onClose();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -290,7 +292,7 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
     <div className="modal-overlay active" id="modal-g-agent-sync" onClick={onClose}>
       <div
         className="modal-content"
-        style={{ maxWidth: '780px', width: '95vw', maxHeight: '90vh' }}
+        style={{ maxWidth: '780px', width: '95vw', maxHeight: '90vh', overflow: 'hidden' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -336,12 +338,9 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
             <button
               type="button"
               className="secondary-btn"
-              onClick={() => {
-                onClose();
-                onOpenSettings();
-              }}
+              onClick={onOpenSettings}
               style={{ padding: '6px 10px', fontSize: '11px', fontWeight: 700 }}
-              title="Edit Google Sheet IDs in Settings"
+              title="Edit Google Sheet IDs"
             >
               ⚙️ Sheet IDs
             </button>
@@ -702,7 +701,7 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
                       color: 'var(--text-muted)',
                     }}
                   >
-                    New / Auto-Link
+                    New / Unpaired POOHS
                   </div>
                   <div
                     style={{
@@ -715,7 +714,7 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
                     {poohtraxPlan.newRoutes.length} / {poohtraxPlan.autoLinkRoutes.length}
                   </div>
                   <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                    {poohtraxPlan.linkedActiveRouteIds.length} already linked
+                    {poohtraxPlan.linkedActiveRouteIds.length} already paired
                   </div>
                 </div>
 
@@ -910,6 +909,32 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
                                   {nr.poohtraxId}
                                 </span>
                               )}
+                              {nr.trackingMode && (
+                                <span
+                                  style={{
+                                    padding: '2px 6px',
+                                    borderRadius: '4px',
+                                    fontSize: '10px',
+                                    fontWeight: 800,
+                                    background:
+                                      nr.trackingMode === 'Lightning Lane'
+                                        ? 'rgba(245, 158, 11, 0.16)'
+                                        : 'rgba(56, 189, 248, 0.16)',
+                                    color:
+                                      nr.trackingMode === 'Lightning Lane'
+                                        ? 'var(--warning)'
+                                        : 'var(--accent)',
+                                    border:
+                                      nr.trackingMode === 'Lightning Lane'
+                                        ? '1px solid rgba(245, 158, 11, 0.35)'
+                                        : '1px solid rgba(56, 189, 248, 0.35)',
+                                  }}
+                                >
+                                  {nr.trackingMode === 'Lightning Lane'
+                                    ? '⚡ Lightning Lane'
+                                    : '🎟️ Park Hopper'}
+                                </span>
+                              )}
                               <span>
                                 {nr.origin} ➔ {nr.dest} • {nr.travelWindow || nr.depDate}
                               </span>
@@ -994,7 +1019,7 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
                 </div>
               )}
 
-              {/* 🔗 Auto-Link Existing Poohs */}
+              {/* 🔗 Pair Unpaired Existing Poohs */}
               {poohtraxPlan.autoLinkRoutes.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   <div
@@ -1006,7 +1031,7 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
                       color: 'var(--success)',
                     }}
                   >
-                    🔗 Auto-Link Manual Poohs to G-Agent (Preserves Targets, Notes & Name)
+                    🔗 Pair Unpaired Poohs to G-Agent (Preserves Targets, Notes & Name)
                   </div>
                   {poohtraxPlan.autoLinkRoutes.map((al) => (
                     <label
@@ -1058,6 +1083,28 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
                                 }}
                               >
                                 {al.poohtraxId}
+                              </span>
+                            )}
+                            {al.trackingMode && (
+                              <span
+                                style={{
+                                  padding: '1px 5px',
+                                  borderRadius: '4px',
+                                  fontSize: '9.5px',
+                                  fontWeight: 800,
+                                  background:
+                                    al.trackingMode === 'Lightning Lane'
+                                      ? 'rgba(245, 158, 11, 0.16)'
+                                      : 'rgba(56, 189, 248, 0.16)',
+                                  color:
+                                    al.trackingMode === 'Lightning Lane'
+                                      ? 'var(--warning)'
+                                      : 'var(--accent)',
+                                }}
+                              >
+                                {al.trackingMode === 'Lightning Lane'
+                                  ? '⚡ Lightning Lane'
+                                  : '🎟️ Park Hopper'}
                               </span>
                             )}
                             <span>
@@ -1243,7 +1290,7 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
                       color: 'var(--text-muted)',
                     }}
                   >
-                    📋 Manual / Seed Poohs Not Yet in G-Agent Sheet
+                    📋 Manual Poohs Not Yet in G-Agent Sheet
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     {poohtraxPlan.pendingAgentRoutes.map((r) => (

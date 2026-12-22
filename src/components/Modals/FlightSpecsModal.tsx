@@ -1,10 +1,16 @@
-import React, { useEffect, useState } from 'react';
-import { Route, CabinClass } from '../../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Route, CabinClass, BagPricingConfig } from '../../types';
 import { formatRouteForGAgentCopy } from '../../engine/gAgentSync';
+import {
+  DEFAULT_BAG_PRICING_CONFIG,
+  getBagOptionShortLabel,
+  reRankOffers,
+} from '../../engine/bagPricing';
 
 interface FlightSpecsModalProps {
   route: Route;
   activeCabin: CabinClass;
+  bagPricingConfig?: BagPricingConfig;
   onClose: () => void;
   onRenameRoute?: (routeId: string, newTag: string) => void;
   onCopySuccess?: (msg: string) => void;
@@ -27,6 +33,7 @@ const TIME_OF_DAY_LABELS: Record<string, string> = {
 export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
   route,
   activeCabin,
+  bagPricingConfig = DEFAULT_BAG_PRICING_CONFIG,
   onClose,
   onRenameRoute,
   onCopySuccess,
@@ -107,6 +114,12 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
 
   const timeLabel = TIME_OF_DAY_LABELS[route.timeOfDay || 'anytime'] || 'Anytime';
   const paxCount = Number(route.pax) || 1;
+  const isBagAdjusted = bagPricingConfig.checkedBags > 0;
+
+  const scoredTopOffers = useMemo(() => {
+    if (!route.latestTopOffers || route.latestTopOffers.length === 0) return [];
+    return reRankOffers(route.latestTopOffers, bagPricingConfig, route.currency);
+  }, [route.latestTopOffers, route.currency, bagPricingConfig]);
 
   return (
     <div className="modal-overlay active" id="modal-flight-specs" onClick={onClose}>
@@ -219,9 +232,33 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
             }}
           >
             <div style={{ fontSize: '12px' }}>
-              <strong style={{ color: isAgentSynced ? 'var(--success)' : 'var(--accent)' }}>
-                {isAgentSynced ? '🤖 G-Agent Synced (∞ Primary)' : '📋 Pending G-Agent (API Mode)'}
-              </strong>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <strong style={{ color: isAgentSynced ? 'var(--success)' : 'var(--accent)' }}>
+                  {isAgentSynced ? '🤖 G-Agent Synced (∞ Primary)' : '📋 Pending G-Agent (API Mode)'}
+                </strong>
+                {route.trackingMode && (
+                  <span
+                    style={{
+                      fontSize: '10px',
+                      fontWeight: 800,
+                      padding: '2px 6px',
+                      borderRadius: '6px',
+                      background:
+                        route.trackingMode === 'Lightning Lane'
+                          ? 'rgba(245, 158, 11, 0.16)'
+                          : 'rgba(56, 189, 248, 0.16)',
+                      color:
+                        route.trackingMode === 'Lightning Lane' ? 'var(--warning)' : 'var(--accent)',
+                      border:
+                        route.trackingMode === 'Lightning Lane'
+                          ? '1px solid rgba(245, 158, 11, 0.4)'
+                          : '1px solid rgba(56, 189, 248, 0.4)',
+                    }}
+                  >
+                    {route.trackingMode === 'Lightning Lane' ? '⚡ Lightning Lane' : '🎟️ Park Hopper'}
+                  </span>
+                )}
+              </div>
               <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
                 {isAgentSynced
                   ? `${route.poohtraxId ? `POOHTRAX ID: ${route.poohtraxId}` : 'Linked to POOHTRAX Sheet'}${
@@ -404,10 +441,20 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
                   justifyContent: 'space-between',
                   alignItems: 'center',
                   gap: '8px',
+                  flexWrap: 'wrap',
                 }}
               >
                 <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--accent)', textTransform: 'uppercase' }}>
-                  📊 Latest Market Snapshot (Top {route.latestTopOffers.length})
+                  {route.trackingMode === 'Lightning Lane'
+                    ? `⚡ Lightning Lane — Pinned Flights (${scoredTopOffers.length})`
+                    : route.trackingMode === 'Park Hopper'
+                      ? `🎟️ Park Hopper — Top ${scoredTopOffers.length} Offers`
+                      : `📊 Latest Market Snapshot (Top ${scoredTopOffers.length})`}
+                  {isBagAdjusted
+                    ? ` • ${getBagOptionShortLabel(bagPricingConfig.checkedBags)}${
+                        bagPricingConfig.applyCardPerks ? ' + 💳 Perks' : ''
+                      }`
+                    : ''}
                 </span>
                 {route.latestPullAt && (
                   <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
@@ -432,7 +479,7 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
                   }}
                 >
                   <div style={{ background: 'var(--bg-surface)', padding: '5px', borderRadius: 'var(--radius)', border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: '9px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Min</div>
+                    <div style={{ fontSize: '9px', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Min (Base)</div>
                     <strong style={{ color: 'var(--success)' }}>${Math.round(route.latestMarketStats.minFare)}</strong>
                   </div>
                   <div style={{ background: 'var(--bg-surface)', padding: '5px', borderRadius: 'var(--radius)', border: '1px solid var(--border)' }}>
@@ -451,7 +498,7 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
               )}
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', marginTop: '2px' }}>
-                {route.latestTopOffers.map((offer) => {
+                {scoredTopOffers.map(({ offer, dynamicRank, pricing }) => {
                   const hrs = Math.floor((offer.durationMinutes || 0) / 60);
                   const mins = (offer.durationMinutes || 0) % 60;
                   const depTime = offer.departureTimeLocal?.includes('T')
@@ -462,9 +509,12 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
                       ? offer.bookingUrl
                       : null;
 
+                  const displayPrice = isBagAdjusted ? pricing.totalPrice : offer.amount;
+                  const displayCurrency = isBagAdjusted ? pricing.currency : offer.currency;
+
                   return (
                     <div
-                      key={`${offer.rank}_${offer.ignavId}`}
+                      key={`${dynamicRank}_${offer.ignavId}`}
                       style={{
                         display: 'flex',
                         justifyContent: 'space-between',
@@ -473,13 +523,13 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
                         padding: '6px 8px',
                         background: 'var(--bg-surface)',
                         borderRadius: 'var(--radius)',
-                        border: offer.rank === 1 ? '1px solid var(--success)' : '1px solid var(--border)',
+                        border: dynamicRank === 1 ? '1px solid var(--success)' : '1px solid var(--border)',
                         gap: '8px',
                       }}
                     >
                       <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
                         <strong style={{ color: 'var(--text-main)' }}>
-                          #{offer.rank} {offer.carrierCode} {offer.flightNumber}{' '}
+                          #{dynamicRank} {offer.carrierCode} {offer.flightNumber}{' '}
                           <span style={{ fontWeight: 500, fontSize: '11px', color: 'var(--text-muted)' }}>
                             ({offer.operatingCarrier})
                           </span>
@@ -494,20 +544,41 @@ export const FlightSpecsModal: React.FC<FlightSpecsModalProps> = ({
                           {hrs > 0 || mins > 0 ? ` • ${hrs}h ${mins}m` : ''}
                           {depTime ? ` • Dep ${depTime}` : ''}
                           {offer.aircraft ? ` • ${offer.aircraft}` : ''}
-                          {offer.effectiveUsdWith1Bag
-                            ? ` • ~$${Math.round(offer.effectiveUsdWith1Bag)} USD w/1 bag`
-                            : ''}
+                          {isBagAdjusted ? (
+                            pricing.appliedPerk ? (
+                              <span style={{ color: 'var(--success)', fontWeight: 700 }}>
+                                {' '}
+                                • 💳 {pricing.appliedPerk.cardName} ($0 bags)
+                              </span>
+                            ) : pricing.bagCostConverted > 0 ? (
+                              <span>
+                                {' '}
+                                • Base ${Math.round(pricing.basePriceConverted)} + $
+                                {Math.round(pricing.bagCostConverted)} bag
+                                {pricing.paidBags > 1 ? 's' : ''}
+                                {pricing.isEstimated2ndBag ? ' (est.)' : ''}
+                              </span>
+                            ) : pricing.fareFreeBags > 0 ? (
+                              <span style={{ color: 'var(--success)' }}>
+                                {' '}
+                                • {pricing.fareFreeBags} bag{pricing.fareFreeBags > 1 ? 's' : ''} incl.
+                              </span>
+                            ) : null
+                          ) : offer.effectiveUsdWith1Bag ? (
+                            ` • ~$${Math.round(offer.effectiveUsdWith1Bag)} USD w/1 bag`
+                          ) : null}
                         </span>
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
                         <strong
                           style={{
                             fontSize: '13px',
-                            color: offer.rank === 1 ? 'var(--success)' : 'var(--text-main)',
+                            color: dynamicRank === 1 ? 'var(--success)' : 'var(--text-main)',
                             whiteSpace: 'nowrap',
                           }}
                         >
-                          ${offer.amount.toFixed(0)} {offer.currency}
+                          ${Math.round(displayPrice)} {displayCurrency}
+                          {isBagAdjusted && pricing.isEstimated2ndBag ? ' est.' : ''}
                         </strong>
                         {safeBookingUrl && (
                           <a

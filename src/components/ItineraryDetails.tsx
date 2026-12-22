@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Route } from '../types';
 import { formatRouteForGAgentCopy } from '../engine/gAgentSync';
+import { isSeedRoute } from '../engine/aeroflux';
 
 interface ItineraryDetailsProps {
   route: Route;
@@ -162,22 +163,68 @@ export const ItineraryDetails: React.FC<ItineraryDetailsProps> = ({
           )}
 
           {/* v6 Source Indicator */}
-          {isAgentSynced ? (
+          {isSeedRoute(route) ? (
             <span
               style={{
                 fontSize: '10px',
                 fontWeight: 800,
                 padding: '2px 6px',
                 borderRadius: '6px',
-                background: 'rgba(16, 185, 129, 0.14)',
-                color: 'var(--success)',
-                border: '1px solid rgba(16, 185, 129, 0.3)',
+                background: 'rgba(139, 92, 246, 0.14)',
+                color: 'var(--accent)',
+                border: '1px solid rgba(139, 92, 246, 0.35)',
                 whiteSpace: 'nowrap',
               }}
-              title={`Tracked automatically by G-Agent${route.poohtraxId ? ` (${route.poohtraxId})` : ''}`}
+              title="Seed QA Sandbox route — Fauxrecast enabled, never archived to Scrooge Grotto"
             >
-              {route.poohtraxId ? `🤖 ${route.poohtraxId}` : '🤖 G-Agent'}
+              🌱 QA Sandbox
             </span>
+          ) : isAgentSynced ? (
+            <>
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  padding: '2px 6px',
+                  borderRadius: '6px',
+                  background: 'rgba(16, 185, 129, 0.14)',
+                  color: 'var(--success)',
+                  border: '1px solid rgba(16, 185, 129, 0.3)',
+                  whiteSpace: 'nowrap',
+                }}
+                title={`Tracked automatically by G-Agent${route.poohtraxId ? ` (${route.poohtraxId})` : ''}`}
+              >
+                {route.poohtraxId ? `🐻 ${route.poohtraxId}` : '🐻 G-Agent'}
+              </span>
+              {route.trackingMode && (
+                <span
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    padding: '2px 6px',
+                    borderRadius: '6px',
+                    background:
+                      route.trackingMode === 'Lightning Lane'
+                        ? 'rgba(245, 158, 11, 0.16)'
+                        : 'rgba(56, 189, 248, 0.16)',
+                    color:
+                      route.trackingMode === 'Lightning Lane' ? 'var(--warning)' : 'var(--accent)',
+                    border:
+                      route.trackingMode === 'Lightning Lane'
+                        ? '1px solid rgba(245, 158, 11, 0.4)'
+                        : '1px solid rgba(56, 189, 248, 0.4)',
+                    whiteSpace: 'nowrap',
+                  }}
+                  title={
+                    route.trackingMode === 'Lightning Lane'
+                      ? 'Lightning Lane: G-Agent pins and tracks 1–2 specific target flights'
+                      : 'Park Hopper: G-Agent browses and ranks the Top 5 best flights'
+                  }
+                >
+                  {route.trackingMode === 'Lightning Lane' ? '⚡ Lightning Lane' : '🎟️ Park Hopper'}
+                </span>
+              )}
+            </>
           ) : (
             <button
               type="button"
@@ -270,7 +317,11 @@ export const ItineraryDetails: React.FC<ItineraryDetailsProps> = ({
                 className="secondary-btn btn-passport-action btn-pull-live"
                 id="ui-btn-pull-live-fare"
                 onClick={onTriggerLivePull}
-                title="Pull Live Market Fare via 3-API Waterfall & Archive to Scrooge Grotto"
+                title={
+                  isSeedRoute(route)
+                    ? 'Test Market Fare Pull via 3-API Waterfall (Seed — not archived to Scrooge Grotto)'
+                    : 'Pull Live Market Fare via 3-API Waterfall & Archive to Scrooge Grotto'
+                }
               >
                 <span>⚡ Pull Live Fare</span>
               </button>

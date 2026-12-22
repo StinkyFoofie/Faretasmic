@@ -18,14 +18,14 @@ export const FlightRouterModal: React.FC<FlightRouterModalProps> = ({
   if (!isOpen || !route) return null;
 
   const d1 = route.depDate
-    ? new Date(route.depDate).toLocaleDateString('en-US', {
+    ? new Date(`${route.depDate}T12:00:00`).toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
       })
     : 'TBD';
 
   const d2 = route.retDate
-    ? new Date(route.retDate).toLocaleDateString('en-US', {
+    ? new Date(`${route.retDate}T12:00:00`).toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
         year: 'numeric',

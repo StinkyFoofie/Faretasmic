@@ -17,6 +17,8 @@ interface HeaderProps {
   onShuffleQA: () => void;
   onAddFlight: () => void;
   hasActiveRoute: boolean;
+  isDeveloperMode?: boolean;
+  isActiveRouteSeed?: boolean;
   activeTripsCount?: number;
   agentTripsCount?: number;
   apiTripsCount?: number;
@@ -24,6 +26,8 @@ interface HeaderProps {
   dbStatus?: 'connected' | 'checking' | 'disconnected';
   lastDbSync?: string;
   archiveCount?: number | null;
+  scroogedTripsCount?: number;
+  vaultPoohCount?: number;
   tronminalSynced?: boolean;
   onSyncCloud?: () => void;
   gAgentHealth?: GAgentHealthInfo;
@@ -45,6 +49,8 @@ export const Header: React.FC<HeaderProps> = ({
   onShuffleQA,
   onAddFlight,
   hasActiveRoute,
+  isDeveloperMode = false,
+  isActiveRouteSeed = false,
   activeTripsCount = 0,
   agentTripsCount = 0,
   apiTripsCount = 0,
@@ -52,6 +58,8 @@ export const Header: React.FC<HeaderProps> = ({
   dbStatus = 'connected',
   lastDbSync = 'Connecting...',
   archiveCount = null,
+  scroogedTripsCount = 0,
+  vaultPoohCount = 0,
   tronminalSynced = false,
   onSyncCloud,
   gAgentHealth,
@@ -64,39 +72,71 @@ export const Header: React.FC<HeaderProps> = ({
   const ignavRem = Math.max(0, APP_CONFIG.IGNAV_RESERVE_LIMIT - ignavFetches);
   const recurringRemaining = Math.max(0, maxFetches - apiFetches);
 
+  const formatStarCommandTimestamp = (iso: string): string => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    try {
+      const datePart = d.toLocaleDateString('en-US', {
+        month: 'short',
+        day: '2-digit',
+        year: 'numeric',
+      });
+      const timePart = d.toLocaleTimeString('en-US', {
+        hour12: false,
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        timeZoneName: 'short',
+      });
+      return `${datePart} @ ${timePart}`;
+    } catch {
+      return d.toISOString();
+    }
+  };
+
+  const ORANGE_ALERT_COLOR = '#f97316';
+  const isGAgentUpdatesReady = Boolean(
+    hasGAgentLink &&
+      gAgentHealth &&
+      gAgentHealth.status === 'updates_ready' &&
+      gAgentHealth.pendingNewPulls > 0
+  );
+
   let light1Icon = '🟡';
-  let light1Label = 'G-Agent: Checking...';
+  let light1Label = 'G-Agent Checking...';
   let light1LabelColor = 'var(--warning)';
-  let light1Sub = '∞ • Checking Sheet';
+  let light1Sub = 'Checking Sheet';
   let light1SubColor = 'var(--text-muted)';
 
   if (hasGAgentLink && gAgentHealth) {
     if (gAgentHealth.status === 'checking') {
       light1Icon = '🟡';
-      light1Label = 'G-Agent: Checking...';
+      light1Label = 'G-Agent Checking...';
       light1LabelColor = 'var(--warning)';
-      light1Sub = '∞ • Checking Sheet';
-      light1SubColor = 'var(--text-muted)';
+      light1Sub = 'Checking Sheet';
+      light1SubColor = 'var(--warning)';
     } else if (gAgentHealth.status === 'offline') {
       light1Icon = '🔴';
-      light1Label = 'G-Agent: Offline';
+      light1Label = 'G-Agent Offline';
       light1LabelColor = 'var(--danger)';
       light1Sub = 'Click to Retry / CSV';
       light1SubColor = 'var(--danger)';
-    } else if (gAgentHealth.status === 'updates_ready' && gAgentHealth.pendingNewPulls > 0) {
-      light1Icon = '🟡';
-      light1Label = 'G-Agent: Updates Ready';
-      light1LabelColor = 'var(--warning)';
-      light1Sub = `+${gAgentHealth.pendingNewPulls} New Pull${
-        gAgentHealth.pendingNewPulls === 1 ? '' : 's'
-      } • Click to Sync`;
-      light1SubColor = 'var(--warning)';
+    } else if (isGAgentUpdatesReady) {
+      light1Icon = '🟠';
+      light1Label = `G-Agent +${gAgentHealth.pendingNewPulls} Trax / Sync Me!`;
+      light1LabelColor = ORANGE_ALERT_COLOR;
+      light1Sub = gAgentHealth.checkedAt
+        ? formatStarCommandTimestamp(gAgentHealth.checkedAt)
+        : formatStarCommandTimestamp(new Date().toISOString());
+      light1SubColor = ORANGE_ALERT_COLOR;
     } else {
       light1Icon = '🟢';
-      light1Label = 'G-Agent: Synced';
+      light1Label = 'G-Agent Synced';
       light1LabelColor = 'var(--text-main)';
-      light1Sub = '∞ • Up to Date';
-      light1SubColor = 'var(--success)';
+      light1Sub = gAgentHealth.latestPullAt
+        ? formatStarCommandTimestamp(gAgentHealth.latestPullAt)
+        : 'Up to Date';
+      light1SubColor = 'var(--text-muted)';
     }
   } else {
     // Fallback to active 3-API waterfall tier if no Google Sheet ID is saved
@@ -113,41 +153,43 @@ export const Header: React.FC<HeaderProps> = ({
 
   // Multi-line 4-Tier Hover Tooltip
   const gAgentLine = hasGAgentLink && gAgentHealth
-    ? `1. G-Agent Sheet: ${
+    ? `1. G-Agent: ${
         gAgentHealth.status === 'synced'
-          ? 'Synced (∞)'
-          : gAgentHealth.status === 'updates_ready'
-            ? `+${gAgentHealth.pendingNewPulls} New Pulls Ready`
+          ? 'Synced'
+          : isGAgentUpdatesReady
+            ? `+${gAgentHealth.pendingNewPulls} Trax Ready`
             : gAgentHealth.status === 'offline'
               ? `Offline (${gAgentHealth.error || 'Error'})`
               : 'Checking...'
-      }${gAgentHealth.latencyMs ? ` • ${gAgentHealth.latencyMs}ms` : ''}${
-        gAgentHealth.latestPullAt
-          ? ` • Latest: ${new Date(gAgentHealth.latestPullAt).toLocaleDateString()}`
-          : ''
-      }`
-    : '1. G-Agent Sheet: Not Linked (Configure in Settings)';
+      }${gAgentHealth.latencyMs ? ` • ${gAgentHealth.latencyMs}ms` : ''}`
+    : '1. G-Agent: Not Linked (Configure in Settings)';
 
-  const light1Tooltip = [
+  const light1TooltipLines = [
+    'Click to open the G-Agent Sync window!',
+    '',
     gAgentLine,
-    `2. SerpApi: ${serpRem}/${APP_CONFIG.SERPAPI_MONTHLY_LIMIT} left/mo (${
-      waterfallStatus?.providers.serpapi.configured ? 'Live' : 'Sandbox'
-    })`,
-    `3. Scrappa: ${scrappaRem}/${APP_CONFIG.SCRAPPA_MONTHLY_LIMIT} left/mo (${
-      waterfallStatus?.providers.scrappa.configured ? 'Live' : 'Sandbox'
-    })`,
-    `4. Ignav Reserve: ${ignavRem}/${APP_CONFIG.IGNAV_RESERVE_LIMIT} left one-time (${
-      waterfallStatus?.providers.ignav.configured ? 'Guarded' : 'Sandbox'
-    })`,
-    'Click to open G-Agent Sync Studio',
-  ].join('\n');
+    `2. SerpApi: ${serpRem}/${APP_CONFIG.SERPAPI_MONTHLY_LIMIT} per month${
+      waterfallStatus?.providers.serpapi.configured ? ' (Live)' : ''
+    }`,
+    `3. Scrappa: ${scrappaRem}/${APP_CONFIG.SCRAPPA_MONTHLY_LIMIT} per month${
+      waterfallStatus?.providers.scrappa.configured ? ' (Live)' : ''
+    }`,
+    `4. Ignav (Rainy Day): ${ignavRem}/${APP_CONFIG.IGNAV_RESERVE_LIMIT}${
+      waterfallStatus?.providers.ignav.configured ? ' (Guarded)' : ''
+    }`,
+  ];
 
-  // 2. LIGHT #2: Flights Capacity (Excludes 🤖 G-Agent Poohs from monthly 750-credit API capacity!)
+  // 2. LIGHT #2 & #3: 3-API Waterfall Flights Capacity & Fetch Shield
+  // Only shown when running on the 3-API waterfall or tracking API flights (never shown for pure G-Agent)
+  const isGAgentPrimaryActive = Boolean(
+    hasGAgentLink && gAgentHealth && gAgentHealth.status !== 'offline'
+  );
+  const showApiTelemetry = !isGAgentPrimaryActive || apiTripsCount > 0;
   const freeSlots = Math.max(0, maxMonitors - apiTripsCount);
   const capacityPct = maxMonitors > 0 ? (apiTripsCount / maxMonitors) * 100 : 0;
 
   let flightsIcon = '🟢';
-  const flightsLabel = `Flights: ${apiTripsCount}/${maxMonitors} API`;
+  const flightsLabel = `Flights: ${apiTripsCount}/${maxMonitors}`;
   let flightsColor = 'var(--text-main)';
 
   if (apiTripsCount >= maxMonitors && maxMonitors > 0) {
@@ -156,20 +198,11 @@ export const Header: React.FC<HeaderProps> = ({
   } else if (freeSlots <= 2 || capacityPct >= 80) {
     flightsIcon = '🟡';
     flightsColor = 'var(--warning)';
-  } else {
-    flightsIcon = '🟢';
-    flightsColor = 'var(--text-main)';
   }
 
-  const flightsSub =
-    agentTripsCount > 0
-      ? `${agentTripsCount} 🤖 G-Agent (∞) • ${freeSlots} API Free`
-      : `${activeTripsCount} Active (${freeSlots} API Free)`;
-
   const flightsTooltip = [
-    `Total Monitored Poohs: ${activeTripsCount}`,
-    `🤖 G-Agent Synced: ${agentTripsCount} (excluded from API credit cap)`,
-    `⚡ Backup API Tracked: ${apiTripsCount}/${maxMonitors} monthly slots`,
+    `3-API Waterfall Flights: ${apiTripsCount}/${maxMonitors} monthly slots`,
+    `Available API Slots: ${freeSlots}`,
   ].join('\n');
 
   // 3. LIGHT #3: Fetch Shield (Guards 3-API Waterfall monthly backup pool)
@@ -210,20 +243,22 @@ export const Header: React.FC<HeaderProps> = ({
 
   const dbStateText =
     dbStatus === 'connected' ? 'Connected' : dbStatus === 'checking' ? 'Syncing...' : 'Offline';
-  const archiveText =
+  const vaultSummaryText =
     archiveCount !== null
-      ? `${archiveCount} ${archiveCount === 1 ? 'pull' : 'pulls'}`
+      ? `${scroogedTripsCount} Scrooged • ${vaultPoohCount} ${
+          vaultPoohCount === 1 ? 'POOH' : 'POOHs'
+        } • ${archiveCount} ${archiveCount === 1 ? 'Pull' : 'Pulls'}`
       : '—';
-  const activeTripsText = `${activeTripsCount} ${activeTripsCount === 1 ? 'trip' : 'trips'}`;
+  const activeTripsText = `${activeTripsCount} ${activeTripsCount === 1 ? 'POOH' : 'POOHs'}`;
   const tronminalText = tronminalSynced ? 'Synced' : 'Local';
-  const starCommandTooltip = [
+  const starCommandTooltipLines = [
+    'To infinity... click to radio Star Command!',
+    '',
     `Star Command (Firestore): ${dbStateText}`,
-    `Archive (scrooge_grotto): ${archiveText}`,
-    `Active (poohtrax): ${activeTripsText}`,
+    `POOHTRAX: ${activeTripsText}`,
+    `Scrooge Grotto: ${vaultSummaryText}`,
     `Tronminal: ${tronminalText}`,
-    `Last Sync: ${lastDbSync}`,
-    'Click to re-sync cloud',
-  ].join('\n');
+  ];
 
   return (
     <div className="mission-control-header" id="mission-control-dock">
@@ -256,14 +291,22 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right Action Utilities */}
         <div className="control-bar-right">
-          {APP_CONFIG.ENABLE_DEV_DATA_SHUFFLE && (
+          {APP_CONFIG.ENABLE_DEV_DATA_SHUFFLE && isDeveloperMode && (
             <button
               className="secondary-btn btn-icon"
               id="ui-btn-shuffle"
               onClick={onShuffleQA}
-              title={APP_CONFIG.TOOLTIP_BTN_SHUFFLE_QA}
-              disabled={!hasActiveRoute}
-              style={{ display: 'flex' }}
+              title={
+                isActiveRouteSeed
+                  ? APP_CONFIG.TOOLTIP_BTN_SHUFFLE_QA
+                  : 'Fauxrecast is only available on the 🌱 Seed route'
+              }
+              disabled={!hasActiveRoute || !isActiveRouteSeed}
+              style={{
+                display: 'flex',
+                opacity: !hasActiveRoute || !isActiveRouteSeed ? 0.35 : 1,
+                cursor: !hasActiveRoute || !isActiveRouteSeed ? 'not-allowed' : 'pointer',
+              }}
             >
               {APP_CONFIG.EMOJI_BTN_SHUFFLE_QA}
             </button>
@@ -313,9 +356,9 @@ export const Header: React.FC<HeaderProps> = ({
         <div
           className="telemetry-item telemetry-item-clickable"
           id="telem-item-ignav"
-          title={light1Tooltip}
           role="button"
           tabIndex={0}
+          aria-label={light1TooltipLines.filter(Boolean).join('. ')}
           onClick={onOpenGAgentSync}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
@@ -335,45 +378,65 @@ export const Header: React.FC<HeaderProps> = ({
               {light1Sub}
             </div>
           </div>
+          <div className="telemetry-hover-tooltip" role="tooltip">
+            {light1TooltipLines.map((line, idx) =>
+              line === '' ? (
+                <div key={idx} className="telemetry-hover-tooltip-blank" />
+              ) : (
+                <div
+                  key={idx}
+                  className={idx === 0 ? 'telemetry-hover-tooltip-cta' : 'telemetry-hover-tooltip-line'}
+                  style={
+                    isGAgentUpdatesReady && (idx === 0 || idx === 2)
+                      ? { color: ORANGE_ALERT_COLOR, fontWeight: idx === 0 ? 700 : 600 }
+                      : undefined
+                  }
+                >
+                  {line}
+                </div>
+              )
+            )}
+          </div>
         </div>
 
-        {/* 2. Active Flights Capacity (Excludes G-Agent Poohs from Backup API Cap) */}
-        <div className="telemetry-item" id="telem-item-flights" title={flightsTooltip}>
-          <div className="telemetry-indicator" id="ui-icon-flights">
-            {flightsIcon}
-          </div>
-          <div className="telemetry-text-group">
-            <div className="telemetry-label" id="ui-lbl-flights" style={{ color: flightsColor }}>
-              {flightsLabel}
+        {/* 2. 3-API Waterfall Flights Capacity (Dynamically shown only when 3-API is active) */}
+        {showApiTelemetry && (
+          <div className="telemetry-item" id="telem-item-flights" title={flightsTooltip}>
+            <div className="telemetry-indicator" id="ui-icon-flights">
+              {flightsIcon}
             </div>
-            <div className="telemetry-sub" id="ui-sub-flights">
-              {flightsSub}
+            <div className="telemetry-text-group">
+              <div className="telemetry-label" id="ui-lbl-flights" style={{ color: flightsColor }}>
+                {flightsLabel}
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
-        {/* 3. Fetch Shield (3-API Waterfall Guard) */}
-        <div className="telemetry-item" id="telem-item-shield">
-          <div className="telemetry-indicator" id="ui-icon-gate">
-            {shieldIcon}
-          </div>
-          <div className="telemetry-text-group">
-            <div className="telemetry-label" id="ui-lbl-shield">
-              🛡️ Shield at {shieldPct}%
+        {/* 3. Fetch Shield (Dynamically shown only when 3-API is active) */}
+        {showApiTelemetry && (
+          <div className="telemetry-item" id="telem-item-shield">
+            <div className="telemetry-indicator" id="ui-icon-gate">
+              {shieldIcon}
             </div>
-            <div className="telemetry-sub" id="ui-sub-gate" style={{ color: shieldColor }}>
-              {shieldSub}
+            <div className="telemetry-text-group">
+              <div className="telemetry-label" id="ui-lbl-shield">
+                🛡️ Shield at {shieldPct}%
+              </div>
+              <div className="telemetry-sub" id="ui-sub-gate" style={{ color: shieldColor }}>
+                {shieldSub}
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
         {/* 4. Star Command (Unified Firestore: Archive + Active + Tronminal) */}
         <div
           className="telemetry-item telemetry-item-clickable"
           id="telem-item-db"
-          title={starCommandTooltip}
           role="button"
           tabIndex={0}
+          aria-label={starCommandTooltipLines.filter(Boolean).join('. ')}
           onClick={onSyncCloud}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
@@ -392,6 +455,20 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="telemetry-sub" id="ui-sub-db" style={{ color: dbColor }}>
               {lastDbSync}
             </div>
+          </div>
+          <div className="telemetry-hover-tooltip" role="tooltip">
+            {starCommandTooltipLines.map((line, idx) =>
+              line === '' ? (
+                <div key={idx} className="telemetry-hover-tooltip-blank" />
+              ) : (
+                <div
+                  key={idx}
+                  className={idx === 0 ? 'telemetry-hover-tooltip-cta' : 'telemetry-hover-tooltip-line'}
+                >
+                  {line}
+                </div>
+              )
+            )}
           </div>
         </div>
       </div>

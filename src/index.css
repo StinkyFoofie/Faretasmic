@@ -414,7 +414,7 @@ input[type="date"] { color-scheme: dark light; }
 .telemetry-ribbon {
   display: flex;
   align-items: center;
-  justify-content: space-around;
+  justify-content: space-evenly;
   background: var(--bg-surface);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -426,6 +426,7 @@ input[type="date"] { color-scheme: dark light; }
 }
 
 .telemetry-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -446,6 +447,49 @@ input[type="date"] { color-scheme: dark light; }
 
 .telemetry-item-clickable:active {
   transform: scale(0.98);
+}
+
+.telemetry-hover-tooltip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  z-index: 12000;
+  background: var(--bg-surface);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, -4px);
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
+}
+
+.telemetry-item:hover .telemetry-hover-tooltip,
+.telemetry-item:focus-visible .telemetry-hover-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.telemetry-hover-tooltip-cta {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.telemetry-hover-tooltip-blank {
+  height: 8px;
+}
+
+.telemetry-hover-tooltip-line {
+  white-space: nowrap;
+  color: var(--text-main);
 }
 
 .telemetry-indicator {
@@ -519,13 +563,26 @@ input[type="date"] { color-scheme: dark light; }
   .telemetry-ribbon {
     display: grid !important;
     grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)) !important;
+    justify-items: center;
     gap: 10px 14px !important;
     width: 100% !important;
     padding: 10px 12px;
   }
   .telemetry-item {
     min-width: 0;
-    justify-content: flex-start;
+    justify-content: center;
+  }
+  .telemetry-hover-tooltip {
+    left: 0;
+    transform: translateY(-4px);
+  }
+  #telem-item-db .telemetry-hover-tooltip {
+    left: auto;
+    right: 0;
+  }
+  .telemetry-item:hover .telemetry-hover-tooltip,
+  .telemetry-item:focus-visible .telemetry-hover-tooltip {
+    transform: translateY(0);
   }
   .telemetry-text-group {
     min-width: 0;
@@ -588,7 +645,7 @@ input[type="date"] { color-scheme: dark light; }
   border-color: var(--accent);
   box-shadow: 0 0 14px var(--accent);
 }
-.panel-title { font-size: 14px; color: var(--text-muted); text-transform: uppercase; font-weight: 600; margin-bottom: 2px; }
+.panel-title { font-size: 14px; color: var(--text-main); text-transform: uppercase; font-weight: 700; margin-bottom: 2px; }
 
 /* --- 4. UI COMPONENTS --- */
 .primary-btn { background: var(--accent); color: var(--text-inverse); font-weight: bold; padding: 12px; border: none; font-size: 14px; text-align: center; }
@@ -649,6 +706,74 @@ input[type="date"] { color-scheme: dark light; }
 .custom-option.disabled { display: none; } 
 .custom-optgroup { padding: 5px 10px; font-size: 11px; font-weight: bold; color: var(--text-muted); background: var(--bg-input); text-transform: uppercase; border-bottom: 1px solid var(--border); }
 
+#cs-active-monitor .custom-select-trigger-centered {
+  height: auto !important;
+  min-height: 46px;
+  padding: 7px 26px 7px 12px !important;
+}
+#cs-active-monitor .custom-select-trigger-centered .c-text {
+  white-space: normal !important;
+}
+#cs-active-monitor .custom-option {
+  padding: 8px 12px;
+}
+.poohtrax-select-lines {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  overflow: hidden;
+}
+.poohtrax-select-line1 {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.poohtrax-id-badge {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(16, 185, 129, 0.14);
+  color: var(--success);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  white-space: nowrap;
+  line-height: 1.2;
+}
+.poohtrax-trip-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.poohtrax-select-line2 {
+  width: 100%;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#cs-active-monitor .custom-option.selected .poohtrax-id-badge {
+  background: rgba(255, 255, 255, 0.2);
+  color: var(--text-inverse);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+#cs-active-monitor .custom-option.selected .poohtrax-select-line2 {
+  color: var(--text-inverse);
+  opacity: 0.88;
+}
+
 /* --- 6. PRICE GAUGE & CHART --- */
 #badge-oracle-recommendation-status {
   min-height: 40px;
@@ -683,7 +808,7 @@ input[type="date"] { color-scheme: dark light; }
 .gauge-hi { flex: 1; background: var(--danger); opacity: 0.8; }
 .gauge-marker { position: absolute; top: -5px; width: 3px; height: 48px; background: var(--text-main); box-shadow: 0 0 6px rgba(0,0,0,0.7); z-index: 3; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; transition: left 0.3s ease; }
 
-.chart-wrapper { display: flex; gap: 10px; align-items: stretch; margin-top: 5px; margin-bottom: 64px; }
+.chart-wrapper { display: flex; gap: 10px; align-items: stretch; margin-top: 5px; margin-bottom: 18px; }
 .y-axis { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-size: 10px; color: var(--text-muted); text-align: right; padding-bottom: 24px; border-right: 1px solid var(--border); padding-right: 5px; min-width: 40px; position: relative; padding-top: 10px; padding-left: 20px; }
 .y-axis-label-vert { position: absolute; left: 0; top: 50%; transform: translateY(-50%) rotate(180deg); writing-mode: vertical-rl; font-weight: bold; color: var(--text-main); font-size: 10px; white-space: nowrap; }
 

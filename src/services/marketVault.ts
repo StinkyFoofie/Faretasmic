@@ -23,8 +23,11 @@ import {
   OfferSummary,
   Route,
   StopFilter,
+  TrackingMode,
+  WindowDateCandidate,
   WindowDateEntry,
 } from '../types';
+import { SEED_ROUTE_ID } from '../engine/aeroflux';
 
 export interface MarketObservation {
   id: string;
@@ -60,6 +63,7 @@ export interface MarketObservation {
   // v6 Provider & G-Agent Rich Fields
   provider?: DataProvider;
   sourceSheet?: 'poohtrax' | 'scrooge_grotto';
+  trackingMode?: TrackingMode;
   poohtraxId?: string;
   tripName?: string;
   agentRouteId?: string;
@@ -68,6 +72,7 @@ export interface MarketObservation {
   driftMinutes?: number;
   effectiveUsdWith1Bag?: number;
   bagFee?: number;
+  fxToUsd?: number;
   fxCadToUsd?: number;
   carryOnIncluded?: boolean;
   freeBagsCount?: number;
@@ -102,7 +107,7 @@ export interface TelemetrySettingsDoc {
 export interface SaveObservationResult {
   record: MarketObservation;
   syncedToCloud: boolean;
-  reason?: 'auth_required' | 'write_failed';
+  reason?: 'auth_required' | 'write_failed' | 'seed_not_archiveable';
   errorMessage?: string;
 }
 
@@ -183,7 +188,11 @@ function sanitizeTopOffers(offers?: OfferSummary[]): OfferSummary[] | undefined 
       ignavId: String(o.ignavId || `offer_${idx}`).slice(0, 128),
       amount: Number(o.amount) || 0,
       currency: o.currency === 'CAD' ? 'CAD' : 'USD',
+      rawCurrency: o.rawCurrency ? String(o.rawCurrency).toUpperCase().slice(0, 6) : undefined,
       carrierCode: String(o.carrierCode || 'XX').slice(0, 6),
+      operatingCarrierCode: o.operatingCarrierCode
+        ? String(o.operatingCarrierCode).toUpperCase().slice(0, 6)
+        : undefined,
       flightNumber: String(o.flightNumber || '0').slice(0, 20),
       operatingCarrier: String(o.operatingCarrier || 'Carrier').slice(0, 80),
       stops: Math.max(0, Math.round(Number(o.stops) || 0)),
@@ -202,11 +211,44 @@ function sanitizeTopOffers(offers?: OfferSummary[]): OfferSummary[] | undefined 
       carryOnIncluded: o.carryOnIncluded !== undefined ? Boolean(o.carryOnIncluded) : undefined,
       freeBagsCount: o.freeBagsCount !== undefined ? Math.max(0, Math.round(Number(o.freeBagsCount))) : undefined,
       bagFee: o.bagFee !== undefined ? Number(o.bagFee) : undefined,
-      fxCadToUsd: o.fxCadToUsd !== undefined ? Number(o.fxCadToUsd) : undefined,
+      fxToUsd: o.fxToUsd !== undefined ? Number(o.fxToUsd) : o.fxCadToUsd !== undefined ? Number(o.fxCadToUsd) : undefined,
       effectiveUsdWith1Bag: o.effectiveUsdWith1Bag !== undefined ? Number(o.effectiveUsdWith1Bag) : undefined,
       bookingUrl: o.bookingUrl ? String(o.bookingUrl).slice(0, 500) : undefined,
       departureDate: o.departureDate ? String(o.departureDate).slice(0, 10) : undefined,
       priceLevel: o.priceLevel ? String(o.priceLevel).slice(0, 30) : undefined,
+    })
+  );
+}
+
+function sanitizeWindowCandidates(
+  candidates?: WindowDateCandidate[]
+): WindowDateCandidate[] | undefined {
+  if (!Array.isArray(candidates) || candidates.length === 0) return undefined;
+  return candidates.slice(0, 5).map((c) =>
+    stripUndefined({
+      carrierCode: String(c.carrierCode || 'XX').slice(0, 6),
+      operatingCarrierCode: c.operatingCarrierCode
+        ? String(c.operatingCarrierCode).toUpperCase().slice(0, 6)
+        : undefined,
+      operatingCarrier: c.operatingCarrier ? String(c.operatingCarrier).slice(0, 80) : undefined,
+      flightNumber: String(c.flightNumber || '0').slice(0, 20),
+      basePrice: Number(c.basePrice) || 0,
+      currency: c.currency === 'CAD' ? 'CAD' : 'USD',
+      rawCurrency: c.rawCurrency ? String(c.rawCurrency).toUpperCase().slice(0, 6) : undefined,
+      fxToUsd: c.fxToUsd !== undefined ? Number(c.fxToUsd) : undefined,
+      freeBagsCount:
+        c.freeBagsCount !== undefined ? Math.max(0, Math.round(Number(c.freeBagsCount))) : undefined,
+      bagFee: c.bagFee !== undefined ? Number(c.bagFee) : undefined,
+      effectiveUsdWith1Bag:
+        c.effectiveUsdWith1Bag !== undefined ? Number(c.effectiveUsdWith1Bag) : undefined,
+      stops: Math.max(0, Math.round(Number(c.stops) || 0)),
+      durationMinutes:
+        c.durationMinutes !== undefined
+          ? Math.max(0, Math.round(Number(c.durationMinutes)))
+          : undefined,
+      departureTime: c.departureTime ? String(c.departureTime).slice(0, 20) : undefined,
+      priceLevel: c.priceLevel ? String(c.priceLevel).slice(0, 30) : undefined,
+      bookingUrl: c.bookingUrl ? String(c.bookingUrl).slice(0, 500) : undefined,
     })
   );
 }
@@ -219,12 +261,21 @@ function sanitizeWindowMatrix(matrix?: WindowDateEntry[]): WindowDateEntry[] | u
       retDate: m.retDate ? String(m.retDate).slice(0, 10) : undefined,
       basePrice: Number(m.basePrice) || 0,
       currency: m.currency === 'CAD' ? 'CAD' : 'USD',
+      rawCurrency: m.rawCurrency ? String(m.rawCurrency).toUpperCase().slice(0, 6) : undefined,
+      fxToUsd: m.fxToUsd !== undefined ? Number(m.fxToUsd) : undefined,
+      freeBagsCount:
+        m.freeBagsCount !== undefined ? Math.max(0, Math.round(Number(m.freeBagsCount))) : undefined,
+      bagFee: m.bagFee !== undefined ? Number(m.bagFee) : undefined,
       effectiveUsdWith1Bag:
         m.effectiveUsdWith1Bag !== undefined ? Number(m.effectiveUsdWith1Bag) : undefined,
       carrierCode: String(m.carrierCode || 'XX').slice(0, 6),
+      operatingCarrierCode: m.operatingCarrierCode
+        ? String(m.operatingCarrierCode).toUpperCase().slice(0, 6)
+        : undefined,
       flightNumber: String(m.flightNumber || '0').slice(0, 20),
       stops: Math.max(0, Math.round(Number(m.stops) || 0)),
       priceLevel: m.priceLevel ? String(m.priceLevel).slice(0, 30) : undefined,
+      candidates: sanitizeWindowCandidates(m.candidates),
     })
   );
 }
@@ -294,6 +345,10 @@ function sanitizeObservationForCloud(
       observation.sourceSheet === 'poohtrax' || observation.sourceSheet === 'scrooge_grotto'
         ? observation.sourceSheet
         : undefined,
+    trackingMode:
+      observation.trackingMode === 'Lightning Lane' || observation.trackingMode === 'Park Hopper'
+        ? observation.trackingMode
+        : undefined,
     poohtraxId: observation.poohtraxId ? String(observation.poohtraxId).trim().slice(0, 40) : undefined,
     tripName: observation.tripName ? String(observation.tripName).trim().slice(0, 120) : undefined,
     agentRouteId: observation.agentRouteId ? String(observation.agentRouteId).slice(0, 128) : undefined,
@@ -308,7 +363,12 @@ function sanitizeObservationForCloud(
         ? Number(observation.effectiveUsdWith1Bag)
         : undefined,
     bagFee: observation.bagFee !== undefined ? Number(observation.bagFee) : undefined,
-    fxCadToUsd: observation.fxCadToUsd !== undefined ? Number(observation.fxCadToUsd) : undefined,
+    fxToUsd:
+      observation.fxToUsd !== undefined
+        ? Number(observation.fxToUsd)
+        : observation.fxCadToUsd !== undefined
+          ? Number(observation.fxCadToUsd)
+          : undefined,
     carryOnIncluded:
       observation.carryOnIncluded !== undefined ? Boolean(observation.carryOnIncluded) : undefined,
     freeBagsCount:
@@ -429,6 +489,10 @@ function sanitizeRouteForCloud(route: Route): Record<string, any> {
       route.trackingSource === 'agent' || route.trackingSource === 'api'
         ? route.trackingSource
         : undefined,
+    trackingMode:
+      route.trackingMode === 'Lightning Lane' || route.trackingMode === 'Park Hopper'
+        ? route.trackingMode
+        : undefined,
     poohtraxId: route.poohtraxId ? String(route.poohtraxId).trim().slice(0, 40) : undefined,
     agentRouteId: route.agentRouteId ? String(route.agentRouteId).slice(0, 128) : undefined,
     lastSheetTripName: route.lastSheetTripName ? String(route.lastSheetTripName).trim().slice(0, 120) : undefined,
@@ -452,6 +516,15 @@ export async function saveMarketObservation(
 ): Promise<SaveObservationResult> {
   const fullRecord = sanitizeObservationForCloud(observation);
 
+  // Seed route is strictly for QA/Fauxrecast testing and is never archiveable in Scrooge Grotto
+  if (fullRecord.routeId === SEED_ROUTE_ID) {
+    return {
+      record: fullRecord,
+      syncedToCloud: false,
+      reason: 'seed_not_archiveable',
+    };
+  }
+
   // Always maintain local cache backup immediately
   try {
     const existing = getLocalObservations();
@@ -473,7 +546,7 @@ export async function saveMarketObservation(
     const errorMessage = error instanceof Error ? error.message : String(error);
     console.warn('[MarketVault] Firestore observation write failed:', errorMessage);
     try {
-      handleFirestoreError(error, OperationType.CREATE, `${OBSERVATIONS_COLLECTION}/${fullRecord.id}`);
+      handleFirestoreError(error, OperationType.WRITE, `${OBSERVATIONS_COLLECTION}/${fullRecord.id}`);
     } catch {
       // Structured error logged for diagnostics; return honest failure result to UI
     }
@@ -499,7 +572,8 @@ export async function upsertGAgentObservation(
 export function getLocalObservations(): MarketObservation[] {
   try {
     const raw = localStorage.getItem(LOCAL_OBS_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const parsed: MarketObservation[] = raw ? JSON.parse(raw) : [];
+    return parsed.filter((o) => o.routeId !== SEED_ROUTE_ID);
   } catch {
     return [];
   }
@@ -512,7 +586,10 @@ export async function getCloudMarketObservations(limitCount = 100): Promise<Mark
     const snapshot = await getDocs(q);
     const records: MarketObservation[] = [];
     snapshot.forEach((docSnap) => {
-      records.push(docSnap.data() as MarketObservation);
+      const obs = docSnap.data() as MarketObservation;
+      if (obs.routeId !== SEED_ROUTE_ID) {
+        records.push(obs);
+      }
     });
 
     records.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
@@ -542,7 +619,10 @@ export async function loadCloudVaultObservations(
     const snapshot = await getDocs(q);
     const records: MarketObservation[] = [];
     snapshot.forEach((docSnap) => {
-      records.push(docSnap.data() as MarketObservation);
+      const obs = docSnap.data() as MarketObservation;
+      if (obs.routeId !== SEED_ROUTE_ID) {
+        records.push(obs);
+      }
     });
     records.sort((a, b) => (b.observedAt || b.createdAt || '').localeCompare(a.observedAt || a.createdAt || ''));
     try {

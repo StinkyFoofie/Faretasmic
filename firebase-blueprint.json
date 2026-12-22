@@ -156,6 +156,11 @@
           "description": "G-Agent CSV source tab",
           "enum": ["poohtrax", "scrooge_grotto"]
         },
+        "trackingMode": {
+          "type": "string",
+          "description": "Disney-themed G-Agent tracking strategy: pinned specific flights vs browse Top 5",
+          "enum": ["Lightning Lane", "Park Hopper"]
+        },
         "poohtraxId": {
           "type": "string",
           "description": "Immutable G-Agent POOHTRAX identifier (e.g., POOH-001)",
@@ -186,6 +191,10 @@
         },
         "bagFee": {
           "type": "number"
+        },
+        "fxToUsd": {
+          "type": "number",
+          "description": "Exchange rate converting row currency to USD (1 for USD)"
         },
         "fxCadToUsd": {
           "type": "number"
@@ -405,6 +414,11 @@
         "trackingSource": {
           "type": "string",
           "enum": ["agent", "api"]
+        },
+        "trackingMode": {
+          "type": "string",
+          "description": "Disney-themed G-Agent tracking strategy: Lightning Lane (pinned) or Park Hopper (browse Top 5)",
+          "enum": ["Lightning Lane", "Park Hopper"]
         },
         "poohtraxId": {
           "type": "string",

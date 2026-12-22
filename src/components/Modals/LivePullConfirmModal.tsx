@@ -7,6 +7,7 @@ import {
   WaterfallStatusInfo,
 } from '../../types';
 import { APP_CONFIG } from '../../config';
+import { isSeedRoute } from '../../engine/aeroflux';
 
 interface LivePullConfirmModalProps {
   isOpen: boolean;
@@ -66,6 +67,7 @@ export const LivePullConfirmModal: React.FC<LivePullConfirmModalProps> = ({
 }) => {
   if (!isOpen) return null;
 
+  const isSeed = isSeedRoute(route);
   const recurringUsed = serpapiFetches + scrappaFetches;
   const serpRem = Math.max(0, APP_CONFIG.SERPAPI_MONTHLY_LIMIT - serpapiFetches);
   const scrappaRem = Math.max(0, APP_CONFIG.SCRAPPA_MONTHLY_LIMIT - scrappaFetches);
@@ -131,8 +133,25 @@ export const LivePullConfirmModal: React.FC<LivePullConfirmModalProps> = ({
           </button>
         </div>
 
+        {/* Notice for Seed QA Sandbox Route */}
+        {isSeed && (
+          <div
+            style={{
+              background: 'rgba(139, 92, 246, 0.10)',
+              border: '1px solid rgba(139, 92, 246, 0.35)',
+              borderRadius: 'var(--radius)',
+              padding: '8px 10px',
+              fontSize: '11.5px',
+              color: 'var(--text-main)',
+              marginBottom: '10px',
+            }}
+          >
+            🌱 <strong>Seed QA Sandbox (Not Archiveable):</strong> Pulls update this test route locally and are never archived to Scrooge Grotto.
+          </div>
+        )}
+
         {/* Gentle reminder if Pooh is already G-Agent tracked */}
-        {route.trackingSource === 'agent' && (
+        {!isSeed && route.trackingSource === 'agent' && (
           <div
             style={{
               background: 'rgba(16, 185, 129, 0.10)',
@@ -287,11 +306,17 @@ export const LivePullConfirmModal: React.FC<LivePullConfirmModalProps> = ({
               </span>
             ) : isLiveMode ? (
               <span style={{ color: 'var(--warning)' }}>
-                ⚡ <strong>Live {providerDisplayName} Armed:</strong> Consumes <strong>1 credit</strong> on HTTP 200 and archives Best + Top 5 offers to Scrooge Grotto.
+                ⚡ <strong>Live {providerDisplayName} Armed:</strong> Consumes <strong>1 credit</strong> on HTTP 200
+                {isSeed
+                  ? ' (Seed test only — not archived to Scrooge Grotto).'
+                  : ' and archives Best + Top 5 offers to Scrooge Grotto.'}
               </span>
             ) : (
               <span>
-                🧪 <strong>{providerDisplayName} Sandbox Active:</strong> No live API key detected for {providerDisplayName} (<strong>0 credits burned</strong>). Exercises full normalization & Scrooge Grotto archiving safely.
+                🧪 <strong>{providerDisplayName} Sandbox Active:</strong> No live API key detected for {providerDisplayName} (<strong>0 credits burned</strong>).{' '}
+                {isSeed
+                  ? 'Updates Seed locally for testing (never archived to Scrooge Grotto).'
+                  : 'Exercises full normalization & Scrooge Grotto archiving safely.'}
               </span>
             )}
           </p>
@@ -330,38 +355,40 @@ export const LivePullConfirmModal: React.FC<LivePullConfirmModalProps> = ({
             </label>
           )}
 
-          {/* Full-Market Capture Toggle */}
-          <label
-            style={{
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: '8px',
-              marginTop: '10px',
-              paddingTop: '8px',
-              borderTop: '1px solid var(--border)',
-              fontSize: '11.5px',
-              color: 'var(--text-main)',
-              cursor: 'pointer',
-              textTransform: 'none',
-              lineHeight: 1.35,
-            }}
-          >
-            <input
-              type="checkbox"
-              id="chk-full-market-capture"
-              checked={fullMarketCapture}
-              onChange={(e) => onToggleFullMarketCapture(e.target.checked)}
-              style={{ marginTop: '2px' }}
-            />
-            <span>
-              <strong>🪙 Full-Market Capture (Maximize Credit Value)</strong>
-              <span style={{ display: 'block', fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                {fullMarketCapture
-                  ? '1 credit archives ALL carriers & stops to Scrooge Grotto; your trip still shows preferred filters.'
-                  : 'Strict mode: sends your airline & stop filters upstream.'}
+          {/* Full-Market Capture Toggle (only for archiveable routes) */}
+          {!isSeed && (
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '8px',
+                marginTop: '10px',
+                paddingTop: '8px',
+                borderTop: '1px solid var(--border)',
+                fontSize: '11.5px',
+                color: 'var(--text-main)',
+                cursor: 'pointer',
+                textTransform: 'none',
+                lineHeight: 1.35,
+              }}
+            >
+              <input
+                type="checkbox"
+                id="chk-full-market-capture"
+                checked={fullMarketCapture}
+                onChange={(e) => onToggleFullMarketCapture(e.target.checked)}
+                style={{ marginTop: '2px' }}
+              />
+              <span>
+                <strong>🪙 Full-Market Capture (Maximize Credit Value)</strong>
+                <span style={{ display: 'block', fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  {fullMarketCapture
+                    ? '1 credit archives ALL carriers & stops to Scrooge Grotto; your trip still shows preferred filters.'
+                    : 'Strict mode: sends your airline & stop filters upstream.'}
+                </span>
               </span>
-            </span>
-          </label>
+            </label>
+          )}
 
           {isCacheWarm && (
             <label

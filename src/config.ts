@@ -3,11 +3,6 @@ import { Airport, AirlineItem, ThemeId, ToastStyleDefinition } from './types';
 export const APP_CONFIG = {
   APP_TITLE: "✨ FARETASMIC!",
   APP_VERSION: "v6",
-  FIREBASE: {
-    apiKey: "AIzaSyDtUAQVNKqQQ-nIVPIzHZuW7gUjg1j7C_c",
-    authDomain: "faretasmic.firebaseapp.com",
-    projectId: "faretasmic"
-  },
   // Verified Live G-Agent Google Sheet IDs (Read-Only Viewer mode, zero-login)
   DEFAULT_G_AGENT_POOHTRAX_ID: "1sJcjwFD1B3TF-CCts_3qc33O21sHSMHEFVqldXrEtCE",
   DEFAULT_G_AGENT_GROTTO_ID: "1qFd20RHDk1Kd_iNU24mn3ditifRhkoSzTMDnKsQA-90",

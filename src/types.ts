@@ -45,6 +45,22 @@ export type DataProvider = 'g_agent' | 'serpapi' | 'scrappa' | 'ignav';
 export type ApiBackupProvider = 'serpapi' | 'scrappa' | 'ignav';
 export type ProviderPreference = 'auto' | ApiBackupProvider;
 export type TrackingSource = 'agent' | 'api';
+export type TrackingMode = 'Lightning Lane' | 'Park Hopper';
+export type CheckedBagOption = 0 | 1 | 2;
+
+export interface AirlineBagPerk {
+  id: string;
+  cardName: string;
+  airlineCode: string; // 2-letter IATA operating carrier code (e.g., 'UA', 'AC')
+  freeBags: number;    // 1 or 2 checked bags waived when operated by airlineCode
+}
+
+export interface BagPricingConfig {
+  checkedBags: CheckedBagOption;
+  applyCardPerks: boolean;
+  perks: AirlineBagPerk[];
+}
+
 export type GAgentRowStatus =
   | 'Bookable'
   | 'Sold Out'
@@ -53,16 +69,41 @@ export type GAgentRowStatus =
   | 'Unverified'
   | 'Error';
 
+export interface WindowDateCandidate {
+  carrierCode: string;
+  operatingCarrierCode?: string;
+  operatingCarrier?: string;
+  flightNumber: string;
+  basePrice: number;
+  currency: CurrencyType;
+  rawCurrency?: string;
+  fxToUsd?: number;
+  freeBagsCount?: number;
+  bagFee?: number;
+  effectiveUsdWith1Bag?: number;
+  stops: number;
+  durationMinutes?: number;
+  departureTime?: string;
+  priceLevel?: string;
+  bookingUrl?: string;
+}
+
 export interface WindowDateEntry {
   depDate: string;
   retDate?: string;
   basePrice: number;
   currency: CurrencyType;
+  rawCurrency?: string;
+  fxToUsd?: number;
+  freeBagsCount?: number;
+  bagFee?: number;
   effectiveUsdWith1Bag?: number;
   carrierCode: string;
+  operatingCarrierCode?: string;
   flightNumber: string;
   stops: number;
   priceLevel?: string;
+  candidates?: WindowDateCandidate[];
 }
 
 export interface OfferSummary {
@@ -70,7 +111,9 @@ export interface OfferSummary {
   ignavId: string;
   amount: number;
   currency: CurrencyType;
+  rawCurrency?: string;
   carrierCode: string;
+  operatingCarrierCode?: string;
   flightNumber: string;
   operatingCarrier: string;
   stops: number;
@@ -86,6 +129,7 @@ export interface OfferSummary {
   carryOnIncluded?: boolean;
   freeBagsCount?: number;
   bagFee?: number;
+  fxToUsd?: number;
   fxCadToUsd?: number;
   effectiveUsdWith1Bag?: number;
   bookingUrl?: string;
@@ -224,6 +268,7 @@ export interface Route {
   returnTimeOfDay?: TimeOfDay;
   // v6 G-Agent & 3-API Waterfall Lifecycle Fields
   trackingSource?: TrackingSource;
+  trackingMode?: TrackingMode;
   poohtraxId?: string;        // Primary immutable Pooh ID (e.g. POOH-001)
   agentRouteId?: string;      // Internal route_id dedup/fallback key (not exposed in UX/UI)
   lastSheetTripName?: string; // Last synced trip_name from G-Agent sheet for smart rename detection

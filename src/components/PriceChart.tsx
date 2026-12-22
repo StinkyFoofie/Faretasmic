@@ -1,5 +1,13 @@
 import React, { useState, useMemo } from 'react';
-import { Route, ChartFormat, VerifiedSpot, CabinClass, HolidayEvent } from '../types';
+import {
+  Route,
+  ChartFormat,
+  VerifiedSpot,
+  CabinClass,
+  HolidayEvent,
+  BagPricingConfig,
+  CheckedBagOption,
+} from '../types';
 import { detectHolidayWindow, generateCabinSpecificTrajectory } from '../engine/aeroflux';
 import { useOutsideClick } from '../hooks/useOutsideClick';
 import { MarketObservation } from '../services/marketVault';
@@ -8,12 +16,22 @@ import {
   computeTrendSeries,
   TrendPoint,
 } from '../engine/vaultAnalytics';
+import {
+  DEFAULT_BAG_PRICING_CONFIG,
+  ResolvedDateWinner,
+  computeObservationBagAdjustedFare,
+  getBagOptionShortLabel,
+  pickBestCandidateForDate,
+} from '../engine/bagPricing';
 
 interface PriceChartProps {
   route: Route;
   selectedCabin?: CabinClass;
   onSelectCabin?: (cabin: CabinClass) => void;
   vaultObservations?: MarketObservation[];
+  bagPricingConfig?: BagPricingConfig;
+  onChangeCheckedBags?: (bags: CheckedBagOption) => void;
+  onToggleCardPerks?: () => void;
 }
 
 const CABIN_LABELS: Record<CabinClass, string> = {
@@ -47,6 +65,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   selectedCabin = 'economy',
   onSelectCabin,
   vaultObservations = [],
+  bagPricingConfig = DEFAULT_BAG_PRICING_CONFIG,
+  onChangeCheckedBags,
+  onToggleCardPerks,
 }) => {
   const [chartTab, setChartTab] = useState<'forecast' | 'vault'>('forecast');
   const [chartFormat, setChartFormat] = useState<ChartFormat>('bar');
@@ -66,10 +87,70 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     setIsFormatSelectOpen(false)
   );
 
-  // Autonomous cabin-specific trajectory modeling
-  const effectiveDataPoints = generateCabinSpecificTrajectory(route, selectedCabin);
+  const isAgentWindowTracked = Boolean(route.poohtraxId || route.agentRouteId);
+
+  const parseLocalIsoDate = (iso?: string): Date => {
+    if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso.trim())) {
+      const [y, m, d] = iso.trim().split('-').map(Number);
+      return new Date(y, m - 1, d, 12, 0, 0);
+    }
+    const parsed = iso ? new Date(iso) : new Date();
+    return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  };
+
+  // For G-Agent window-tracked Poohs, anchor Tikimetry directly to the latest observed travel window matrix
+  const latestWindowObs = useMemo(() => {
+    if (!isAgentWindowTracked || !vaultObservations || vaultObservations.length === 0) return null;
+    const matches = vaultObservations.filter(
+      (o) =>
+        o.windowDateMatrix &&
+        o.windowDateMatrix.length >= 2 &&
+        ((route.poohtraxId && o.poohtraxId === route.poohtraxId) ||
+          (route.agentRouteId && o.agentRouteId === route.agentRouteId))
+    );
+    if (matches.length === 0) return null;
+    matches.sort((a, b) =>
+      (b.observedAt || b.createdAt || '').localeCompare(a.observedAt || a.createdAt || '')
+    );
+    return matches[0];
+  }, [isAgentWindowTracked, vaultObservations, route.poohtraxId, route.agentRouteId]);
+
+  const windowEntries = useMemo(() => {
+    if (!latestWindowObs?.windowDateMatrix || latestWindowObs.windowDateMatrix.length < 2) {
+      return null;
+    }
+    return [...latestWindowObs.windowDateMatrix].sort((a, b) =>
+      a.depDate.localeCompare(b.depDate)
+    );
+  }, [latestWindowObs]);
+
+  // Autonomous cabin-specific trajectory modeling (or live G-Agent window-date curve)
   const baseCabin = route.cabin || 'economy';
   const multiplier = CABIN_MULTIPLIER[selectedCabin] / CABIN_MULTIPLIER[baseCabin];
+
+  const resolvedWindowEntries: ResolvedDateWinner[] | null = useMemo(() => {
+    if (!windowEntries || !latestWindowObs) return null;
+    const fallbackFx =
+      (latestWindowObs.fxToUsd && latestWindowObs.fxToUsd > 0
+        ? latestWindowObs.fxToUsd
+        : latestWindowObs.fxCadToUsd && latestWindowObs.fxCadToUsd > 0
+          ? latestWindowObs.fxCadToUsd
+          : 0.7);
+    return windowEntries.map((entry) =>
+      pickBestCandidateForDate(entry, bagPricingConfig, route.currency, fallbackFx)
+    );
+  }, [windowEntries, latestWindowObs, bagPricingConfig, route.currency]);
+
+  const effectiveDataPoints = useMemo(() => {
+    if (resolvedWindowEntries) {
+      return resolvedWindowEntries.map((resolved) =>
+        Math.round(Math.max(1, resolved.pricing.totalPrice * multiplier))
+      );
+    }
+    return generateCabinSpecificTrajectory(route, selectedCabin);
+  }, [resolvedWindowEntries, route, selectedCabin, multiplier]);
+
+  const chartHorizon = windowEntries ? windowEntries.length : route.horizon;
 
   const maxVal = Math.max(...effectiveDataPoints);
   const minVal = Math.min(...effectiveDataPoints);
@@ -78,14 +159,36 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const cMid = Math.round((cHigh + cLow) / 2);
   const cRange = Math.max(1, cHigh - cLow);
 
-  const baseDate = route.depDate ? new Date(route.depDate) : new Date();
-  if (isNaN(baseDate.getTime())) {
-    baseDate.setTime(Date.now());
-  }
+  const baseDate = windowEntries
+    ? parseLocalIsoDate(windowEntries[0].depDate)
+    : parseLocalIsoDate(route.depDate);
 
   // Map of verified spots by dayIndex
   const spotMap = new Map<number, VerifiedSpot>();
-  if (route.verifiedSpots) {
+  if (resolvedWindowEntries && selectedCabin === baseCabin) {
+    // Highlight the best-value (lowest effective fare) date in the observed G-Agent travel window
+    let bestIdx = 0;
+    let bestPrice = Infinity;
+    effectiveDataPoints.forEach((p, idx) => {
+      if (p < bestPrice) {
+        bestPrice = p;
+        bestIdx = idx;
+      }
+    });
+    const bestResolved = resolvedWindowEntries[bestIdx];
+    if (bestResolved) {
+      spotMap.set(bestIdx, {
+        dayIndex: bestIdx,
+        price: effectiveDataPoints[bestIdx],
+        date: bestResolved.depDate,
+        carrier: `${bestResolved.winner.carrierCode} ${bestResolved.winner.flightNumber}`.trim(),
+        note: bestResolved.pricing.appliedPerk
+          ? `Best Value (${bestResolved.pricing.appliedPerk.cardName})`
+          : 'Best Value in G-Agent Window',
+        cabin: selectedCabin,
+      });
+    }
+  } else if (route.verifiedSpots) {
     route.verifiedSpots.forEach((spot) => {
       const spotCabin = spot.cabin || baseCabin;
       if (spotCabin === selectedCabin) {
@@ -104,9 +207,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
 
   // Map of holidays by dayIndex
   const holidayMap = new Map<number, HolidayEvent>();
-  for (let i = 0; i < route.horizon; i++) {
+  for (let i = 0; i < chartHorizon; i++) {
     let routeHol: HolidayEvent | null = null;
-    if (route.holidayDays && route.holidayDays.length > 0) {
+    if (!windowEntries && route.holidayDays && route.holidayDays.length > 0) {
       const item = route.holidayDays[i];
       if (item) {
         if ('holiday' in item) {
@@ -120,8 +223,13 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     if (routeHol) {
       holidayMap.set(i, routeHol);
     } else {
-      const d = new Date(baseDate);
-      d.setDate(d.getDate() + i);
+      const d = windowEntries
+        ? parseLocalIsoDate(windowEntries[i].depDate)
+        : (() => {
+            const tmp = new Date(baseDate);
+            tmp.setDate(tmp.getDate() + i);
+            return tmp;
+          })();
       const hol = detectHolidayWindow(d, route.origin, route.dest);
       if (hol) holidayMap.set(i, hol);
     }
@@ -132,20 +240,21 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   const scatterDots: {
     x: number;
     y: number;
-    isAnchor: boolean;
     isVerifiedSpot: boolean;
     holiday?: HolidayEvent;
     index: number;
   }[] = [];
 
   if (chartFormat === 'line') {
-    for (let i = 0; i < route.horizon; i++) {
-      const px = route.horizon > 1 ? (i / (route.horizon - 1)) * 100 : 50;
-      const py = 100 - ((effectiveDataPoints[i] - cLow) / cRange) * 100;
+    for (let i = 0; i < chartHorizon; i++) {
+      const px = chartHorizon > 1 ? (i / (chartHorizon - 1)) * 100 : 50;
+      const pt = Number.isFinite(effectiveDataPoints[i])
+        ? effectiveDataPoints[i]
+        : route.currentPrice;
+      const py = 100 - ((pt - cLow) / cRange) * 100;
       scatterDots.push({
         x: px,
         y: py,
-        isAnchor: i === 0 || i === route.horizon - 1,
         isVerifiedSpot: spotMap.has(i),
         holiday: holidayMap.get(i),
         index: i,
@@ -155,14 +264,24 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   }
 
   const getDateLabel = (offsetDays: number) => {
-    const d = new Date(baseDate);
-    d.setDate(d.getDate() + offsetDays);
+    const d = windowEntries && windowEntries[offsetDays]
+      ? parseLocalIsoDate(windowEntries[offsetDays].depDate)
+      : (() => {
+          const tmp = new Date(baseDate);
+          tmp.setDate(tmp.getDate() + offsetDays);
+          return tmp;
+        })();
     return d.toLocaleDateString('en-US', {
       month: 'numeric',
       day: 'numeric',
       year: '2-digit',
     });
   };
+
+  const activeHoveredResolved =
+    hoveredIndex !== null && resolvedWindowEntries && resolvedWindowEntries[hoveredIndex]
+      ? resolvedWindowEntries[hoveredIndex]
+      : null;
 
   // Active target fare calculation for dashed line
   const activeTarget = route.targetFares?.[selectedCabin];
@@ -178,11 +297,14 @@ export const PriceChart: React.FC<PriceChartProps> = ({
   // ============================================================================
   // OPTION B: VAULT TRENDS SERIES (LIVE-ONLY DEFAULT + SANDBOX TOGGLE)
   // ============================================================================
+
   const vaultFiltered = useMemo(() => {
     return filterVaultObservations(vaultObservations, {
       origin: route.origin,
       dest: route.dest,
-      depDate: corridorWideDates ? undefined : route.depDate || undefined,
+      depDate: corridorWideDates || isAgentWindowTracked ? undefined : route.depDate || undefined,
+      poohtraxId: corridorWideDates ? undefined : route.poohtraxId || undefined,
+      agentRouteId: corridorWideDates ? undefined : route.agentRouteId || undefined,
       cabin: selectedCabin,
       currency: route.currency,
       includeSandbox,
@@ -193,10 +315,13 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     route.origin,
     route.dest,
     route.depDate,
+    route.poohtraxId,
+    route.agentRouteId,
     route.currency,
     selectedCabin,
     includeSandbox,
     corridorWideDates,
+    isAgentWindowTracked,
   ]);
 
   // Also check if sandbox pulls or corridor-wide pulls exist when current filter has < 2 points
@@ -205,7 +330,9 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     return filterVaultObservations(vaultObservations, {
       origin: route.origin,
       dest: route.dest,
-      depDate: corridorWideDates ? undefined : route.depDate || undefined,
+      depDate: corridorWideDates || isAgentWindowTracked ? undefined : route.depDate || undefined,
+      poohtraxId: corridorWideDates ? undefined : route.poohtraxId || undefined,
+      agentRouteId: corridorWideDates ? undefined : route.agentRouteId || undefined,
       cabin: selectedCabin,
       currency: route.currency,
       includeSandbox: true,
@@ -216,14 +343,17 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     route.origin,
     route.dest,
     route.depDate,
+    route.poohtraxId,
+    route.agentRouteId,
     route.currency,
     selectedCabin,
     includeSandbox,
     corridorWideDates,
+    isAgentWindowTracked,
   ]);
 
   const corridorOtherDatesCount = useMemo(() => {
-    if (corridorWideDates || !route.depDate) return 0;
+    if (corridorWideDates || (!route.depDate && !isAgentWindowTracked)) return 0;
     const allDates = filterVaultObservations(vaultObservations, {
       origin: route.origin,
       dest: route.dest,
@@ -242,13 +372,31 @@ export const PriceChart: React.FC<PriceChartProps> = ({
     selectedCabin,
     includeSandbox,
     corridorWideDates,
+    isAgentWindowTracked,
     vaultFiltered.length,
   ]);
 
-  const vaultSeries: TrendPoint[] = useMemo(
-    () => computeTrendSeries(vaultFiltered, vaultXAxis),
-    [vaultFiltered, vaultXAxis]
-  );
+  const vaultSeries: TrendPoint[] = useMemo(() => {
+    const baseSeries = computeTrendSeries(vaultFiltered, vaultXAxis);
+    if (bagPricingConfig.checkedBags === 0) return baseSeries;
+
+    const obsById = new Map(vaultFiltered.map((o) => [o.id, o]));
+    return baseSeries.map((pt) => {
+      const obs = obsById.get(pt.id);
+      if (!obs) return pt;
+      const adj = computeObservationBagAdjustedFare(obs, bagPricingConfig, route.currency);
+      const delta = adj.price - pt.minFare;
+      return {
+        ...pt,
+        minFare: adj.price,
+        medianFare: Math.max(adj.price, Math.round(pt.medianFare + delta)),
+        nonstopMinFare:
+          pt.nonstopMinFare !== null ? Math.max(adj.price, Math.round(pt.nonstopMinFare + delta)) : null,
+        carrierCode: adj.carrierCode,
+        flightNumber: adj.flightNumber,
+      };
+    });
+  }, [vaultFiltered, vaultXAxis, bagPricingConfig, route.currency]);
 
   // Compute Y-scale for Vault Trends
   const vaultScale = useMemo(() => {
@@ -371,7 +519,87 @@ export const PriceChart: React.FC<PriceChartProps> = ({
         </div>
 
         {/* Control Cluster */}
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {/* Dynamic Baggage Tier Toggle: Base | 1 Bag | 2 Bags + Card Perks */}
+          {onChangeCheckedBags && (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+              <div
+                id="ui-tikimetry-bag-selector"
+                style={{
+                  display: 'inline-flex',
+                  background: 'var(--bg-input)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius)',
+                  padding: '2px',
+                  gap: '2px',
+                }}
+                title="Adjust Tikimetry fares & carrier rankings for checked luggage"
+              >
+                {([0, 1, 2] as CheckedBagOption[]).map((bagCount) => {
+                  const isActive = bagPricingConfig.checkedBags === bagCount;
+                  return (
+                    <button
+                      key={bagCount}
+                      type="button"
+                      id={`btn-tikimetry-bags-${bagCount}`}
+                      onClick={() => onChangeCheckedBags(bagCount)}
+                      style={{
+                        border: 'none',
+                        borderRadius: 'calc(var(--radius) - 2px)',
+                        padding: '3px 7px',
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        background: isActive ? 'var(--accent)' : 'transparent',
+                        color: isActive ? 'var(--text-inverse)' : 'var(--text-muted)',
+                        fontFamily: 'var(--font-main)',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {bagCount === 0 ? 'Base' : bagCount === 1 ? '🧳 1 Bag' : '🧳 2 Bags'}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {onToggleCardPerks && bagPricingConfig.checkedBags > 0 && (
+                <button
+                  type="button"
+                  id="btn-tikimetry-card-perks"
+                  className="secondary-btn"
+                  onClick={onToggleCardPerks}
+                  title={
+                    bagPricingConfig.perks.length > 0
+                      ? `Airline Card Bag Perks (${
+                          bagPricingConfig.applyCardPerks ? 'ON' : 'OFF'
+                        }): ${bagPricingConfig.perks
+                          .map((p) => `${p.cardName} → ${p.airlineCode} (${p.freeBags} free)`)
+                          .join(', ')} — codeshare-safe (operating carrier only)`
+                      : 'No airline credit card perks configured in Settings'
+                  }
+                  style={{
+                    height: '26px',
+                    padding: '0 8px',
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    borderColor: bagPricingConfig.applyCardPerks
+                      ? 'var(--success)'
+                      : 'var(--border)',
+                    color: bagPricingConfig.applyCardPerks
+                      ? 'var(--success)'
+                      : 'var(--text-muted)',
+                    background: bagPricingConfig.applyCardPerks
+                      ? 'rgba(16, 185, 129, 0.12)'
+                      : 'var(--bg-input)',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  💳 Perks {bagPricingConfig.applyCardPerks ? 'ON' : 'OFF'}
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Cabin Dropdown with Dynamic Width */}
           <div
             ref={cabinSelectRef}
@@ -580,7 +808,13 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                 <strong style={{ color: activeHoveredSpot ? 'var(--warning)' : 'var(--accent)' }}>
                   ${effectiveDataPoints[hoveredIndex]?.toFixed(2)}
                 </strong>{' '}
-                ({route.currency})
+                ({route.currency}
+                {bagPricingConfig.checkedBags > 0
+                  ? ` • ${getBagOptionShortLabel(bagPricingConfig.checkedBags)}${
+                      activeHoveredResolved?.pricing.isEstimated2ndBag ? ' est.' : ''
+                    }`
+                  : ''}
+                )
               </span>
               {activeHoveredHoliday && (
                 <span
@@ -596,7 +830,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                   {activeHoveredHoliday.emoji} {activeHoveredHoliday.name}
                 </span>
               )}
-              {activeHoveredSpot && (
+              {activeHoveredSpot ? (
                 <span
                   style={{
                     background: 'var(--warning)',
@@ -606,8 +840,55 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                     fontSize: '9px',
                   }}
                 >
-                  📌 {activeHoveredSpot.carrier || 'Verified Spot'}
+                  📌 {windowEntries ? 'Best Value • ' : ''}
+                  {activeHoveredSpot.carrier || 'Verified Spot'}
                 </span>
+              ) : activeHoveredResolved ? (
+                <span
+                  style={{
+                    background: 'var(--bg-badge)',
+                    color: 'var(--text-badge)',
+                    padding: '1px 6px',
+                    borderRadius: '3px',
+                    fontSize: '9px',
+                    border: '1px solid var(--border-hover)',
+                  }}
+                >
+                  🤖 {activeHoveredResolved.winner.carrierCode}{' '}
+                  {activeHoveredResolved.winner.flightNumber}
+                </span>
+              ) : null}
+              {bagPricingConfig.checkedBags > 0 && activeHoveredResolved && (
+                activeHoveredResolved.pricing.appliedPerk ? (
+                  <span
+                    style={{
+                      background: 'rgba(16, 185, 129, 0.16)',
+                      color: 'var(--success)',
+                      border: '1px solid rgba(16, 185, 129, 0.4)',
+                      padding: '1px 6px',
+                      borderRadius: '3px',
+                      fontSize: '9px',
+                    }}
+                  >
+                    💳 {activeHoveredResolved.pricing.appliedPerk.cardName} ($0 bags)
+                    {activeHoveredResolved.didFlipFromBase ? ' ✨' : ''}
+                  </span>
+                ) : activeHoveredResolved.pricing.bagCostConverted > 0 ? (
+                  <span
+                    style={{
+                      background: 'var(--bg-input)',
+                      color: 'var(--text-muted)',
+                      border: '1px solid var(--border)',
+                      padding: '1px 6px',
+                      borderRadius: '3px',
+                      fontSize: '9px',
+                    }}
+                  >
+                    Base ${Math.round(activeHoveredResolved.pricing.basePriceConverted)} + $
+                    {Math.round(activeHoveredResolved.pricing.bagCostConverted)} bag
+                    {activeHoveredResolved.pricing.paidBags > 1 ? 's' : ''}
+                  </span>
+                ) : null
               )}
             </div>
           )}
@@ -672,15 +953,17 @@ export const PriceChart: React.FC<PriceChartProps> = ({
             )}
 
             {chartFormat === 'bar' ? (
-              Array.from({ length: route.horizon }).map((_, i) => {
-                const isAnchor = i === 0 || i === route.horizon - 1;
+              Array.from({ length: chartHorizon }).map((_, i) => {
                 const isVerifiedSpot = spotMap.has(i);
                 const holiday = holidayMap.get(i);
                 const isMilestone =
                   i === 0 ||
-                  i === Math.floor(route.horizon / 2) ||
-                  i === route.horizon - 1;
-                const heightBase = ((effectiveDataPoints[i] - cLow) / cRange) * 100;
+                  i === Math.floor(chartHorizon / 2) ||
+                  i === chartHorizon - 1;
+                const pt = Number.isFinite(effectiveDataPoints[i])
+                  ? effectiveDataPoints[i]
+                  : route.currentPrice;
+                const heightBase = ((pt - cLow) / cRange) * 100;
                 const heightPercent = Math.max(2, Math.min(100, heightBase));
 
                 return (
@@ -691,9 +974,7 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                     onMouseLeave={() => setHoveredIndex(null)}
                   >
                     <div
-                      className={`chart-bar ${isAnchor ? 'anchor' : ''} ${
-                        isVerifiedSpot ? 'verified-spot' : ''
-                      }`}
+                      className={`chart-bar ${isVerifiedSpot ? 'verified-spot' : ''}`}
                       style={{
                         height: `${heightPercent}%`,
                         border: isVerifiedSpot ? '2px solid var(--warning)' : undefined,
@@ -739,14 +1020,6 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                       <div className="x-axis-label">
                         <span className="date">{getDateLabel(i)}</span>
                         Day {i + 1}
-                      </div>
-                    )}
-
-                    {isAnchor && (
-                      <div className="anchor-label-block">
-                        {i === 0 ? 'Outbound' : 'Return'}
-                        <br />
-                        Anchor
                       </div>
                     )}
                   </div>
@@ -799,8 +1072,6 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                           top: `${dot.y}%`,
                           backgroundColor: dot.isVerifiedSpot
                             ? 'var(--warning)'
-                            : dot.isAnchor
-                            ? 'var(--success)'
                             : 'var(--accent)',
                           border: dot.isVerifiedSpot ? '2px solid var(--text-main)' : undefined,
                           boxShadow: dot.isVerifiedSpot ? '0 0 8px var(--warning)' : undefined,
@@ -819,17 +1090,16 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                   ))}
                 </div>
 
-                {Array.from({ length: route.horizon }).map((_, i) => {
+                {Array.from({ length: chartHorizon }).map((_, i) => {
                   const isMilestone =
                     i === 0 ||
-                    i === Math.floor(route.horizon / 2) ||
-                    i === route.horizon - 1;
-                  const isAnchor = i === 0 || i === route.horizon - 1;
+                    i === Math.floor(chartHorizon / 2) ||
+                    i === chartHorizon - 1;
                   if (!isMilestone) return null;
 
                   const px =
-                    route.horizon > 1
-                      ? (i / (route.horizon - 1)) * 100
+                    chartHorizon > 1
+                      ? (i / (chartHorizon - 1)) * 100
                       : 50;
 
                   return (
@@ -847,14 +1117,6 @@ export const PriceChart: React.FC<PriceChartProps> = ({
                         <span className="date">{getDateLabel(i)}</span>
                         Day {i + 1}
                       </div>
-
-                      {isAnchor && (
-                        <div className="anchor-label-block">
-                          {i === 0 ? 'Outbound' : 'Return'}
-                          <br />
-                          Anchor
-                        </div>
-                      )}
                     </div>
                   );
                 })}

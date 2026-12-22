@@ -325,13 +325,44 @@ export function generateCabinSpecificTrajectory(route: Route, targetCabin: Cabin
 
   const verifiedAnchor = route.cabinAnchors?.[targetCabin];
 
+  const targetHorizon = Math.max(1, Math.min(90, Math.round(route.horizon || 14)));
+
   if (route.cabin === targetCabin) {
-    if (verifiedAnchor !== undefined && verifiedAnchor > 0 && route.dataPoints.length > 0) {
-      const updated = [...route.dataPoints];
-      updated[0] = Math.round(verifiedAnchor);
+    const cleanExisting = Array.isArray(route.dataPoints)
+      ? route.dataPoints.filter((n) => typeof n === 'number' && Number.isFinite(n) && n > 0)
+      : [];
+    if (cleanExisting.length >= targetHorizon) {
+      const updated = cleanExisting.slice(0, targetHorizon);
+      if (verifiedAnchor !== undefined && verifiedAnchor > 0) {
+        updated[0] = Math.round(verifiedAnchor);
+      }
       return updated;
     }
-    return route.dataPoints;
+    // Project full horizon forward curve anchored at verified price if stored array is shorter than horizon
+    const anchor =
+      verifiedAnchor !== undefined && verifiedAnchor > 0
+        ? Math.round(verifiedAnchor)
+        : Math.round(cleanExisting[0] || route.currentPrice || 300);
+    const projected = generateAeroFluxTrajectory(
+      {
+        origin: route.origin,
+        dest: route.dest,
+        horizon: targetHorizon,
+        currency: route.currency,
+        cabin: route.cabin,
+        pax: route.pax,
+        depDate: route.depDate,
+        excludeBasicEconomy: route.excludeBasicEconomy,
+      },
+      { seedBasePrice: anchor }
+    ).dataPoints;
+    if (projected.length > 0) {
+      const ratio = anchor / Math.max(1, projected[0]);
+      return projected.map((pt, idx) =>
+        idx === 0 ? anchor : Math.round(Math.max(49, pt * ratio))
+      );
+    }
+    return Array.from({ length: targetHorizon }, () => anchor);
   }
 
   // Deterministic economy baseline derived from the route's own configured baseline (no Math.random jitter)
@@ -459,8 +490,14 @@ const todayFormatted = new Date().toLocaleDateString('en-US', {
   year: '2-digit',
 });
 
+export const SEED_ROUTE_ID = 'rt_seed_transcon_sfo_jfk';
+
+export function isSeedRoute(route: Route | null | undefined): boolean {
+  return Boolean(route && route.id === SEED_ROUTE_ID);
+}
+
 export const SEED_ROUTE: Route = {
-  id: 'rt_seed_transcon_sfo_jfk',
+  id: SEED_ROUTE_ID,
   tag: '🌱 Seed',
   origin: 'SFO',
   dest: 'JFK',

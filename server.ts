@@ -232,7 +232,7 @@ function summarizeGAgentCsv(csvText: string): {
   }
 
   const headers = parseCsvLineQuick(lines[0]).map((h) => h.trim().toLowerCase());
-  const tsIdx = headers.indexOf('timestamp');
+  const tsIdx = headers.indexOf('timestamp_actual');
   const tsNomIdx = headers.indexOf('timestamp_nominal');
   const poohtraxIdIdx = headers.indexOf('poohtrax_id');
   const routeIdIdx = headers.indexOf('route_id');
@@ -253,7 +253,7 @@ function summarizeGAgentCsv(csvText: string): {
     if (ts && (!latestTimestamp || ts > latestTimestamp)) {
       latestTimestamp = ts;
     }
-    if (tsNom && trackKey && (status === '' || status === 'bookable' || status === 'active')) {
+    if (tsNom && trackKey && (status === '' || status === 'bookable')) {
       sigSet.add(`${tsNom}|${trackKey}`);
     }
   }
