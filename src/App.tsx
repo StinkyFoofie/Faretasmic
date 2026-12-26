@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Route,
   ThemeId,
@@ -16,6 +16,7 @@ import {
   GAgentHealthInfo,
   BagPricingConfig,
   CheckedBagOption,
+  FareTierFilter,
 } from './types';
 import { APP_CONFIG, THEMES_LIST, TOAST_STYLES_LIST } from './config';
 import { Header } from './components/Header';
@@ -28,17 +29,18 @@ import { useOutsideClick } from './hooks/useOutsideClick';
 
 import { ThemeModal } from './components/Modals/ThemeModal';
 import { SettingsModal, SettingsSavePayload } from './components/Modals/SettingsModal';
-import { ManualTrueUpModal } from './components/Modals/ManualTrueUpModal';
+import { ManualTrueUpModal, ManualPoohPayload } from './components/Modals/ManualTrueUpModal';
 import { FetchOverrideModal } from './components/Modals/FetchOverrideModal';
 import { UntrackConfirmModal } from './components/Modals/UntrackConfirmModal';
 import { ValidationErrorModal } from './components/Modals/ValidationErrorModal';
 import { FlightRouterModal } from './components/Modals/FlightRouterModal';
 import { AddFlightModal } from './components/Modals/AddFlightModal';
-import { FlightHistoryModal } from './components/Modals/FlightHistoryModal';
+import { FlightHistoryModal, buildPoohTraxLog } from './components/Modals/FlightHistoryModal';
 import { LivePullConfirmModal } from './components/Modals/LivePullConfirmModal';
 import { FlightSpecsModal } from './components/Modals/FlightSpecsModal';
 import { BrunophesyInputsModal } from './components/Modals/BrunophesyInputsModal';
 import { GAgentSyncModal, GAgentCommitPayload } from './components/Modals/GAgentSyncModal';
+import { FareLaddersModal } from './components/Modals/FareLaddersModal';
 import {
   MarketObservation,
   saveMarketObservation,
@@ -58,8 +60,14 @@ import {
   buildPoohtraxSyncPlan,
   createRouteFromDiscoveredPooh,
 } from './engine/gAgentSync';
-import { loadBagPricingConfig, saveBagPricingConfig } from './engine/bagPricing';
-import { OWNER_EMAIL, testFirestoreConnection } from './lib/firebase';
+import {
+  computeObservationBagAdjustedFare,
+  loadBagPricingConfig,
+  pickBestCandidateForDate,
+  saveBagPricingConfig,
+} from './engine/bagPricing';
+import { CABIN_LABELS, getAvailableCabinsForRoute } from './engine/cabins';
+import { WORKSPACE_ID, testFirestoreConnection } from './lib/firebase';
 
 import {
   SEED_ROUTE,
@@ -121,9 +129,7 @@ export const App: React.FC = () => {
     return isNaN(parsed) ? 0 : Math.max(0, parsed);
   });
   const [ignavFetches, setIgnavFetches] = useState<number>(() => {
-    const savedIgnav = localStorage.getItem('faretasmic_ignav_fetches');
-    const legacy = localStorage.getItem('faretasmic_fetches');
-    const parsed = parseInt(savedIgnav ?? legacy ?? '0', 10);
+    const parsed = parseInt(localStorage.getItem('faretasmic_ignav_fetches') || '0', 10);
     return isNaN(parsed) ? 0 : Math.max(0, parsed);
   });
   const [lastMonthlyResetYm, setLastMonthlyResetYm] = useState<string>(() => {
@@ -177,6 +183,10 @@ export const App: React.FC = () => {
     setBagPricingConfig((prev) => ({ ...prev, applyCardPerks: !prev.applyCardPerks }));
   };
 
+  const handleChangeFareTierFilter = (fareTierFilter: FareTierFilter) => {
+    setBagPricingConfig((prev) => ({ ...prev, fareTierFilter }));
+  };
+
   // Recurring monthly backup pool usage = SerpApi + Scrappa
   const apiFetches = serpapiFetches + scrappaFetches;
 
@@ -184,7 +194,6 @@ export const App: React.FC = () => {
     localStorage.setItem('faretasmic_serpapi_fetches', String(serpapiFetches));
     localStorage.setItem('faretasmic_scrappa_fetches', String(scrappaFetches));
     localStorage.setItem('faretasmic_ignav_fetches', String(ignavFetches));
-    localStorage.setItem('faretasmic_fetches', String(serpapiFetches + scrappaFetches));
     localStorage.setItem('faretasmic_last_reset_ym', lastMonthlyResetYm);
   }, [serpapiFetches, scrappaFetches, ignavFetches, lastMonthlyResetYm]);
 
@@ -357,6 +366,7 @@ export const App: React.FC = () => {
 
   // Modals state
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
+  const [isFareLaddersModalOpen, setIsFareLaddersModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [settingsSheetsOnly, setSettingsSheetsOnly] = useState(false);
   const [isFetchOverrideModalOpen, setIsFetchOverrideModalOpen] = useState(false);
@@ -386,6 +396,37 @@ export const App: React.FC = () => {
   const [vaultObservations, setVaultObservations] = useState<MarketObservation[]>(() =>
     getLocalObservations()
   );
+
+  const availableCabins = useMemo(
+    () => getAvailableCabinsForRoute(activeRoute, vaultObservations),
+    [activeRoute, vaultObservations]
+  );
+
+  const activeEffectiveHorizon = useMemo(() => {
+    if (!activeRoute) return 14;
+    if ((activeRoute.poohtraxId || activeRoute.agentRouteId) && vaultObservations.length > 0) {
+      const matches = vaultObservations.filter(
+        (o) =>
+          o.windowDateMatrix &&
+          o.windowDateMatrix.length >= 2 &&
+          ((activeRoute.poohtraxId && o.poohtraxId === activeRoute.poohtraxId) ||
+            (activeRoute.agentRouteId && o.agentRouteId === activeRoute.agentRouteId))
+      );
+      if (matches.length > 0) {
+        matches.sort((a, b) =>
+          (b.observedAt || b.createdAt || '').localeCompare(a.observedAt || a.createdAt || '')
+        );
+        return Math.min(90, Math.max(2, matches[0].windowDateMatrix!.length));
+      }
+    }
+    return activeRoute.horizon;
+  }, [activeRoute, vaultObservations]);
+
+  useEffect(() => {
+    if (activeRoute && !availableCabins.includes(activeCabin)) {
+      setActiveCabin(availableCabins[0] || activeRoute.cabin || 'economy');
+    }
+  }, [activeRoute?.id, availableCabins, activeCabin]);
 
   // G-Agent Health State (Light #1)
   const [gAgentHealth, setGAgentHealth] = useState<GAgentHealthInfo>(() => ({
@@ -516,9 +557,58 @@ export const App: React.FC = () => {
       }
 
       let pendingDiffs = 0;
+      let currentTraxCount = 0;
+      let sheetTraxCount = 0;
+      let pendingNewTrax = 0;
+
       if (typeof json.csvText === 'string' && json.csvText.trim().length > 0) {
-        const plan = buildPoohtraxSyncPlan(json.csvText, currentRoutes, currentObs, OWNER_EMAIL);
-        pendingDiffs = plan.newObservations.length + plan.updatedObservations.length;
+        const plan = buildPoohtraxSyncPlan(json.csvText, currentRoutes, currentObs, WORKSPACE_ID);
+        const staleCardCount = plan.linkedActiveRouteIds.filter((routeId) => {
+          const existing = currentRoutes.find((r) => r.id === routeId);
+          if (!existing) return false;
+          const trackKey = existing.poohtraxId || existing.agentRouteId;
+          if (!trackKey) return false;
+          const latestObs =
+            plan.latestObservationByAgentRoute[trackKey] ||
+            (existing.agentRouteId
+              ? plan.latestObservationByAgentRoute[existing.agentRouteId]
+              : undefined);
+          if (!latestObs) return false;
+          const cardLastAt = existing.lastAgentPullAt || existing.latestPullAt || '';
+          const obsAt = latestObs.observedAt || '';
+          return (
+            Boolean(obsAt && obsAt > cardLastAt) ||
+            (Boolean(obsAt && obsAt === cardLastAt) &&
+              (latestObs.marketStats?.offerCount !== existing.latestMarketStats?.offerCount ||
+                Math.round(latestObs.observedLowestFare) !== existing.currentPrice))
+          );
+        }).length;
+        pendingDiffs =
+          plan.newObservations.length + plan.updatedObservations.length + staleCardCount;
+
+        const existingById = new Map<string, MarketObservation>();
+        const existingByLegacySig = new Map<string, MarketObservation>();
+        for (const o of currentObs) {
+          existingById.set(o.id, o);
+          if (o.timestampNominal && o.agentRouteId) {
+            existingByLegacySig.set(`${o.timestampNominal}|${o.agentRouteId}`, o);
+          }
+        }
+        const countTrax = (o: MarketObservation) =>
+          o.marketStats?.offerCount || o.windowDateMatrix?.length || o.topOffers?.length || 1;
+
+        for (const obs of plan.allGroupedObservations) {
+          sheetTraxCount += countTrax(obs);
+          const existing =
+            existingById.get(obs.id) ||
+            (obs.timestampNominal && obs.agentRouteId
+              ? existingByLegacySig.get(`${obs.timestampNominal}|${obs.agentRouteId}`)
+              : undefined);
+          if (existing) {
+            currentTraxCount += countTrax(existing);
+          }
+        }
+        pendingNewTrax = Math.max(0, sheetTraxCount - currentTraxCount);
       } else {
         const existingIds = new Set(currentObs.map((o) => o.id));
         const existingSigs = new Set<string>();
@@ -538,6 +628,9 @@ export const App: React.FC = () => {
             }
           }
         }
+        sheetTraxCount = Number(json.rowCount) || 0;
+        currentTraxCount = Math.max(0, sheetTraxCount - pendingDiffs);
+        pendingNewTrax = Math.max(0, sheetTraxCount - currentTraxCount);
       }
 
       setGAgentHealth({
@@ -547,6 +640,9 @@ export const App: React.FC = () => {
         checkedAt: new Date().toISOString(),
         latestPullAt: json.latestTimestamp || null,
         pendingNewPulls: pendingDiffs,
+        pendingNewTrax,
+        currentTraxCount,
+        sheetTraxCount,
         rowCount: Number(json.rowCount) || 0,
       });
     } catch (err: any) {
@@ -557,6 +653,9 @@ export const App: React.FC = () => {
         checkedAt: new Date().toISOString(),
         latestPullAt: null,
         pendingNewPulls: 0,
+        pendingNewTrax: 0,
+        currentTraxCount: 0,
+        sheetTraxCount: 0,
         rowCount: 0,
         error: err?.message || 'Sheet unreachable',
       });
@@ -686,9 +785,11 @@ export const App: React.FC = () => {
       // 2. Hydrate POOHTRAX Active Routes (never pull/push Seed route into Firestore)
       const routesRes = await loadCloudRoutes();
       let activeCount = routes.filter((r) => !isSeedRoute(r)).length;
+      let hydratedRealRoutes: Route[] = [];
       if (routesRes.ok) {
         const hadLegacySeedInCloud = routesRes.routes.some((r) => isSeedRoute(r));
         const cloudRealRoutes = routesRes.routes.filter((r) => !isSeedRoute(r));
+        hydratedRealRoutes = cloudRealRoutes;
         if (hadLegacySeedInCloud) {
           deleteCloudRoute(SEED_ROUTE_ID).catch(() => {});
         }
@@ -726,15 +827,123 @@ export const App: React.FC = () => {
       setVaultObservations(vaultRes.observations);
       setArchiveCount(vaultRes.observations.length);
 
+      // 3b. Stale-Card Self-Heal: if any linked POOHTRAX card lags behind its latest Scrooge Grotto Hunny,
+      // refresh the card summary and persist cleanly to Firestore so card + ledger never drift apart.
+      let reconciledRoutesForPing = routesRes.routes;
+      if (
+        routesRes.ok &&
+        vaultRes.ok &&
+        hydratedRealRoutes.length > 0 &&
+        vaultRes.observations.length > 0
+      ) {
+        const nowIso = new Date().toISOString();
+        const staleRoutesToSave: Route[] = [];
+        const reconciledRealRoutes = hydratedRealRoutes.map((r) => {
+          if (!(r.trackingSource === 'agent' || r.poohtraxId || r.agentRouteId)) return r;
+          const matchingObs = vaultRes.observations
+            .filter(
+              (o) =>
+                !o.archivedAt &&
+                ((r.poohtraxId && o.poohtraxId === r.poohtraxId) ||
+                  (r.agentRouteId && o.agentRouteId === r.agentRouteId))
+            )
+            .sort((a, b) =>
+              (b.observedAt || b.createdAt || '').localeCompare(a.observedAt || a.createdAt || '')
+            );
+          const latestObs = matchingObs[0];
+          if (!latestObs) return r;
+
+          const cardLastAt = r.lastAgentPullAt || r.latestPullAt || '';
+          const obsAt = latestObs.observedAt || '';
+          const latestFare = Math.round(latestObs.observedLowestFare);
+          const isStaleTimestamp = Boolean(obsAt && obsAt > cardLastAt);
+          const isStaleStats =
+            Boolean(obsAt && obsAt === cardLastAt) &&
+            (latestObs.marketStats?.offerCount !== r.latestMarketStats?.offerCount ||
+              latestFare !== r.currentPrice);
+
+          if (!isStaleTimestamp && !isStaleStats) return r;
+
+          const resolvedHorizon =
+            latestObs.windowDateMatrix && latestObs.windowDateMatrix.length >= 2
+              ? Math.min(90, Math.max(2, latestObs.windowDateMatrix.length))
+              : r.horizon;
+          const routeWithHorizon =
+            resolvedHorizon !== r.horizon ? { ...r, horizon: resolvedHorizon } : r;
+          const baseCurve = generateCabinSpecificTrajectory(
+            { ...routeWithHorizon, horizon: resolvedHorizon, currentPrice: latestFare },
+            r.cabin || 'economy'
+          );
+          if (baseCurve.length > 0) baseCurve[0] = latestFare;
+
+          const filteredSpots = (r.verifiedSpots || []).filter(
+            (s) => !(s.dayIndex === 0 && (s.cabin || r.cabin) === latestObs.cabin)
+          );
+          const healed: Route = {
+            ...r,
+            horizon: resolvedHorizon,
+            trackingMode: latestObs.trackingMode || r.trackingMode,
+            poohtraxId: latestObs.poohtraxId || r.poohtraxId,
+            agentRouteId: latestObs.agentRouteId || r.agentRouteId,
+            travelWindow: latestObs.travelWindow || r.travelWindow,
+            currentPrice: latestFare,
+            dataPoints: baseCurve,
+            verifiedSpots: [
+              {
+                dayIndex: 0,
+                price: latestFare,
+                date: latestObs.depDate || r.depDate || nowIso.slice(0, 10),
+                carrier: latestObs.operatingCarrier || latestObs.carrierCode || 'G-Agent',
+                note: `🤖 G-Agent Sheet (${latestObs.flightNumber || 'Verified'})`,
+                cabin: latestObs.cabin,
+              },
+              ...filteredSpots,
+            ],
+            cabinAnchors: {
+              ...(r.cabinAnchors || {}),
+              [latestObs.cabin]: latestFare,
+            },
+            latestTopOffers: latestObs.topOffers,
+            latestMarketStats: latestObs.marketStats,
+            latestPullAt: obsAt,
+            lastAgentPullAt: obsAt,
+            latestNote: latestObs.googleFlightInsight
+              ? `🤖 G-Agent: ${latestObs.googleFlightInsight.slice(0, 240)}`
+              : `🤖 G-Agent: $${latestFare} ${latestObs.currency} (${latestObs.carrierCode} ${latestObs.flightNumber})`,
+            updatedAt: nowIso,
+          };
+          staleRoutesToSave.push(healed);
+          return healed;
+        });
+
+        if (staleRoutesToSave.length > 0) {
+          const healResults = await Promise.all(staleRoutesToSave.map((r) => saveCloudRoute(r)));
+          const failedHealIds = new Set(
+            staleRoutesToSave.filter((_, idx) => !healResults[idx]).map((r) => r.id)
+          );
+          const confirmedRoutes = reconciledRealRoutes.map((r) =>
+            failedHealIds.has(r.id) ? hydratedRealRoutes.find((orig) => orig.id === r.id) || r : r
+          );
+          reconciledRoutesForPing = confirmedRoutes;
+          setRoutes((prev) => {
+            if (developerModeRef.current) {
+              const existingSeed = prev.find((r) => isSeedRoute(r)) || SEED_ROUTE;
+              return [...confirmedRoutes, existingSeed];
+            }
+            return confirmedRoutes;
+          });
+        }
+      }
+
       // 4. Full-diff G-Agent Sheet check right after Vault hydrates so Light #1 catches both new pulls and edited rows!
-      pingGAgentSheet(resolvedPoohtraxId, vaultRes.observations, false, routesRes.routes);
+      pingGAgentSheet(resolvedPoohtraxId, vaultRes.observations, false, reconciledRoutesForPing);
 
       if (routesRes.ok && isTronminalOk && vaultRes.ok) {
         markCloudSyncSuccess();
         if (showFeedback) {
           showToast(
             `🟢 Star Command Synced • Archive: ${vaultRes.observations.length} ${
-              vaultRes.observations.length === 1 ? 'pull' : 'pulls'
+              vaultRes.observations.length === 1 ? 'Hunny' : 'Hunnys'
             } • Active: ${activeCount} ${activeCount === 1 ? 'trip' : 'trips'} • Tronminal: OK`
           );
         }
@@ -863,7 +1072,7 @@ export const App: React.FC = () => {
 
     // Helper: keep full horizon-length forecast curve anchored at day 0 = latest observed fare
     const buildAnchoredForecastPoints = (route: Route, latestFare: number): number[] => {
-      const targetHorizon = Math.max(7, route.horizon || 14);
+      const targetHorizon = Math.min(90, Math.max(2, route.horizon || 14));
       const baseCurve = generateCabinSpecificTrajectory(
         { ...route, horizon: targetHorizon, currentPrice: latestFare },
         route.cabin || 'economy'
@@ -917,8 +1126,14 @@ export const App: React.FC = () => {
       nextRoutes = nextRoutes.map((r) => {
         if (r.id !== al.existingRoute.id) return r;
         const latestFare = latestObs ? Math.round(latestObs.observedLowestFare) : r.currentPrice;
+        const resolvedHorizon =
+          latestObs?.windowDateMatrix && latestObs.windowDateMatrix.length >= 2
+            ? Math.min(90, Math.max(2, latestObs.windowDateMatrix.length))
+            : r.horizon;
+        const routeWithHorizon = resolvedHorizon !== r.horizon ? { ...r, horizon: resolvedHorizon } : r;
         const updated: Route = {
           ...r,
+          horizon: resolvedHorizon,
           trackingSource: 'agent',
           trackingMode: al.trackingMode || latestObs?.trackingMode || r.trackingMode,
           poohtraxId: al.poohtraxId || r.poohtraxId,
@@ -932,9 +1147,11 @@ export const App: React.FC = () => {
                 latestTopOffers: latestObs.topOffers,
                 latestMarketStats: latestObs.marketStats,
                 latestPullAt: latestObs.observedAt,
-                dataPoints: buildAnchoredForecastPoints(r, latestFare),
-                verifiedSpots: upsertAgentDayZeroSpot(r, latestFare, latestObs),
-                latestNote: `🤖 G-Agent Synced: $${latestFare} ${latestObs.currency} (${latestObs.carrierCode} ${latestObs.flightNumber})`,
+                dataPoints: buildAnchoredForecastPoints(routeWithHorizon, latestFare),
+                verifiedSpots: upsertAgentDayZeroSpot(routeWithHorizon, latestFare, latestObs),
+                latestNote: latestObs.googleFlightInsight
+                  ? `🤖 G-Agent: ${latestObs.googleFlightInsight.slice(0, 240)}`
+                  : `🤖 G-Agent Synced: $${latestFare} ${latestObs.currency} (${latestObs.carrierCode} ${latestObs.flightNumber})`,
               }
             : {}),
           updatedAt: nowIso,
@@ -963,8 +1180,14 @@ export const App: React.FC = () => {
       nextRoutes = nextRoutes.map((r) => {
         if (r.id !== linkedId) return r;
         const latestFare = Math.round(latestObs.observedLowestFare);
+        const resolvedHorizon =
+          latestObs.windowDateMatrix && latestObs.windowDateMatrix.length >= 2
+            ? Math.min(90, Math.max(2, latestObs.windowDateMatrix.length))
+            : r.horizon;
+        const routeWithHorizon = resolvedHorizon !== r.horizon ? { ...r, horizon: resolvedHorizon } : r;
         const updated: Route = {
           ...r,
+          horizon: resolvedHorizon,
           tag: shouldApplySheetName && nameUpdate ? nameUpdate.newSheetName : r.tag,
           customNamed: shouldApplySheetName ? false : r.customNamed,
           trackingMode: latestObs.trackingMode || r.trackingMode,
@@ -975,8 +1198,8 @@ export const App: React.FC = () => {
             : latestObs.tripName || r.lastSheetTripName,
           travelWindow: latestObs.travelWindow || r.travelWindow,
           currentPrice: latestFare,
-          dataPoints: buildAnchoredForecastPoints(r, latestFare),
-          verifiedSpots: upsertAgentDayZeroSpot(r, latestFare, latestObs),
+          dataPoints: buildAnchoredForecastPoints(routeWithHorizon, latestFare),
+          verifiedSpots: upsertAgentDayZeroSpot(routeWithHorizon, latestFare, latestObs),
           cabinAnchors: {
             ...(r.cabinAnchors || {}),
             [latestObs.cabin]: latestFare,
@@ -1021,24 +1244,38 @@ export const App: React.FC = () => {
     }
 
     // Persist route updates + lastGAgentSyncAt to Firestore
-    await Promise.all(routesToSaveCloud.map((r) => saveCloudRoute(r)));
+    const routeSaveResults = await Promise.all(routesToSaveCloud.map((r) => saveCloudRoute(r)));
+    const failedRouteIds = new Set(
+      routesToSaveCloud.filter((_, idx) => !routeSaveResults[idx]).map((r) => r.id)
+    );
+    const routeSaveFailures = failedRouteIds.size;
+    const routesForPing =
+      routeSaveFailures > 0
+        ? nextRoutes.map((r) =>
+            failedRouteIds.has(r.id) ? routes.find((orig) => orig.id === r.id) || r : r
+          )
+        : nextRoutes;
     setLastGAgentSyncAt(nowIso);
     localStorage.setItem('faretasmic_last_gagent_sync', nowIso);
     await syncTelemetryToCloud({ lastGAgentSyncAt: nowIso });
 
     // Update Star Command + G-Agent Light #1 immediately
-    if (cloudFailures === 0) {
+    if (cloudFailures === 0 && routeSaveFailures === 0) {
       markCloudSyncSuccess();
     }
-    await pingGAgentSheet(gAgentPoohtraxId, nextVaultObs, false);
+    await pingGAgentSheet(gAgentPoohtraxId, nextVaultObs, false, routesForPing);
 
-    if (cloudFailures > 0) {
+    if (cloudFailures > 0 || routeSaveFailures > 0) {
       showToast(
-        `⚠️ ${cloudFailures} daily pull(s) couldn't save to Scrooge Grotto — retry Sync G-Agent to finish archiving.`
+        `⚠️ ${
+          cloudFailures > 0
+            ? `${cloudFailures} daily ${cloudFailures === 1 ? 'Hunny' : 'Hunnys'}`
+            : `${routeSaveFailures} POOH ${routeSaveFailures === 1 ? 'card' : 'cards'}`
+        } couldn't save to Star Command — retry Sync G-Agent to finish syncing.`
       );
     } else {
       showToast(
-        `🤖 G-Agent Synced! +${plan.newObservations.length} daily pull(s)${
+        `🤖 G-Agent Synced! +${plan.newObservations.length} daily ${plan.newObservations.length === 1 ? 'Hunny' : 'Hunnys'}${
           selectedNewSet.size > 0 ? ` • +${selectedNewSet.size} new Pooh` : ''
         }${selectedLinkSet.size > 0 ? ` • ${selectedLinkSet.size} paired` : ''}${
           renamedCount > 0 ? ` • ${renamedCount} renamed from sheet` : ''
@@ -1201,6 +1438,87 @@ export const App: React.FC = () => {
     setIsRouteSelectorOpen(false)
   );
 
+  useEffect(() => {
+    if (!isRouteSelectorOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsRouteSelectorOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isRouteSelectorOpen]);
+
+  // Quick-glance fare & target-hit summary per POOH for the POOHTRAX selector Row 2 pills
+  const routeGlanceMap = useMemo(() => {
+    const map = new Map<string, { fare: number | null; isTargetHit: boolean; hitCabin?: CabinClass }>();
+    const defaultGlanceCfg: BagPricingConfig = {
+      checkedBags: 1,
+      applyCardPerks: true,
+      perks: bagPricingConfig.perks,
+      fareTierFilter: 'all',
+    };
+
+    const getLatestLowForCabin = (r: Route, cabin: CabinClass): number | null => {
+      if (isSeedRoute(r)) {
+        return Number.isFinite(r.currentPrice) && r.currentPrice > 0 ? Math.round(r.currentPrice) : null;
+      }
+      const baseCabin = r.cabin || 'economy';
+      const matching = vaultObservations
+        .filter((obs) => {
+          if (obs.mode !== 'live') return false;
+          const matchesPooh =
+            (r.poohtraxId && obs.poohtraxId === r.poohtraxId) ||
+            (r.agentRouteId && obs.agentRouteId === r.agentRouteId) ||
+            (!r.poohtraxId && !r.agentRouteId && obs.routeId === r.id);
+          if (!matchesPooh) return false;
+          return (obs.cabin || baseCabin) === cabin;
+        })
+        .sort((a, b) =>
+          (a.observedAt || a.createdAt || '').localeCompare(b.observedAt || b.createdAt || '')
+        );
+
+      const latest = matching[matching.length - 1];
+      if (!latest) return null;
+
+      if (Array.isArray(latest.windowDateMatrix) && latest.windowDateMatrix.length > 0) {
+        const fallbackFx = latest.fxToUsd ?? 0.7;
+        const prices = latest.windowDateMatrix
+          .map((e) => pickBestCandidateForDate(e, defaultGlanceCfg, r.currency, fallbackFx).pricing.totalPrice)
+          .filter((v) => Number.isFinite(v) && v > 0);
+        if (prices.length > 0) return Math.round(Math.min(...prices));
+      }
+      const adj = computeObservationBagAdjustedFare(latest, defaultGlanceCfg, r.currency);
+      return Number.isFinite(adj.price) && adj.price > 0 ? Math.round(adj.price) : null;
+    };
+
+    for (const r of routes) {
+      const targetEntries = Object.entries(r.targetFares || {}).filter(
+        ([, val]) => typeof val === 'number' && Number.isFinite(val) && val > 0
+      ) as [CabinClass, number][];
+
+      // Check if any cabin with a saved target has hit target
+      let hitCabin: CabinClass | undefined;
+      let hitFare: number | null = null;
+      for (const [cab, targetVal] of targetEntries) {
+        const low = getLatestLowForCabin(r, cab);
+        if (low !== null && low <= targetVal) {
+          hitCabin = cab;
+          hitFare = low;
+          break;
+        }
+      }
+
+      if (hitCabin && hitFare !== null) {
+        map.set(r.id, { fare: hitFare, isTargetHit: true, hitCabin });
+      } else {
+        const primaryLow =
+          getLatestLowForCabin(r, r.cabin || 'economy') ??
+          (Number.isFinite(r.currentPrice) && r.currentPrice > 0 ? Math.round(r.currentPrice) : null);
+        map.set(r.id, { fare: primaryLow, isTargetHit: false });
+      }
+    }
+    return map;
+  }, [routes, vaultObservations, bagPricingConfig.perks]);
+
   // Manage body scroll lock
   const isAnyModalOpen =
     isThemeModalOpen ||
@@ -1302,68 +1620,71 @@ export const App: React.FC = () => {
     syncTelemetryToCloud({ serpapiFetches: clamped });
   };
 
-  const handleLogManualFare = (spot: {
-    fare: number;
-    carrier: string;
-    leg: 'outbound' | 'return' | 'both';
-    note: string;
-  }) => {
+  const handleLogManualFare = (spot: ManualPoohPayload) => {
     if (!activeRoute) return;
 
-    const todayStr = new Date().toLocaleDateString('en-US', {
-      month: '2-digit',
-      day: '2-digit',
-      year: '2-digit',
-    });
+    const spotCabin = spot.cabin || activeCabin;
+    const nowIso = new Date().toISOString();
 
     const newDataPoints = [...activeRoute.dataPoints];
-    if (spot.leg === 'outbound' || spot.leg === 'both') {
+    if (spotCabin === activeRoute.cabin && newDataPoints.length > 0) {
       newDataPoints[0] = spot.fare;
     }
-    if (spot.leg === 'return' || spot.leg === 'both') {
-      newDataPoints[activeRoute.horizon - 1] = spot.fare;
-    }
 
-    const dayTarget = spot.leg === 'return' ? activeRoute.horizon - 1 : 0;
+    const observedDepDate = spot.observedDate || nowIso.split('T')[0];
     const newSpot: VerifiedSpot = {
-      dayIndex: dayTarget,
+      dayIndex: 0,
       price: spot.fare,
-      date: new Date().toISOString().split('T')[0],
+      date: observedDepDate,
       carrier: spot.carrier,
       note: spot.note,
-      leg: spot.leg,
+      cabin: spotCabin,
     };
 
     const updatedSpots = [
       ...(activeRoute.verifiedSpots || []).filter(
-        (s) => !(s.dayIndex === dayTarget && (s.cabin || activeRoute.cabin) === activeCabin)
+        (s) => !(s.dayIndex === 0 && (s.cabin || activeRoute.cabin) === spotCabin)
       ),
-      { ...newSpot, cabin: activeCabin },
+      newSpot,
     ];
 
-    const noteText = spot.note ? ` — ${spot.note}` : '';
-    const newLogItem = `${todayStr} : ${spot.carrier} ($${spot.fare.toFixed(2)} Spot)${noteText}`;
-    const nextLogs = [newLogItem, ...activeRoute.historyLog];
-    if (nextLogs.length > 6) nextLogs.pop();
+    const sanitizedNote = (spot.note || '').replace(/\|/g, '/').trim();
+    const newLogItem = [
+      '✍️ Manual TRAX',
+      nowIso,
+      spotCabin,
+      spot.carrier.replace(/\|/g, '/').trim(),
+      `$${spot.fare.toFixed(2)}`,
+      observedDepDate,
+      ...(sanitizedNote ? [sanitizedNote] : []),
+    ]
+      .join(' | ')
+      .slice(0, 160);
+    const nextLogs = [newLogItem, ...activeRoute.historyLog].slice(0, 20);
 
     const updatedRoute: Route = {
       ...activeRoute,
-      currentPrice: activeCabin === activeRoute.cabin ? spot.fare : activeRoute.currentPrice,
-      dataPoints: activeCabin === activeRoute.cabin ? newDataPoints : activeRoute.dataPoints,
+      currentPrice: spotCabin === activeRoute.cabin ? spot.fare : activeRoute.currentPrice,
+      dataPoints: spotCabin === activeRoute.cabin ? newDataPoints : activeRoute.dataPoints,
       cabinAnchors: {
         ...(activeRoute.cabinAnchors || {}),
-        [activeCabin]: Math.round(spot.fare),
+        [spotCabin]: Math.round(spot.fare),
       },
       historyLog: nextLogs,
-      latestNote: spot.note || activeRoute.latestNote,
+      latestNote: spot.note
+        ? `✍️ Manual TRAX (${spot.carrier}, $${Math.round(spot.fare)} ${activeRoute.currency}): ${spot.note}`
+        : activeRoute.latestNote,
       verifiedSpots: updatedSpots,
       updatedAt: new Date().toISOString(),
     };
 
     setRoutes((prev) => prev.map((r) => (r.id === activeRoute.id ? updatedRoute : r)));
+    if (spotCabin !== activeCabin) {
+      setActiveCabin(spotCabin);
+    }
     syncRouteToCloud(updatedRoute);
     setIsManualTrueUpModalOpen(false);
-    showToast(`📌 Verified Fare Logged: $${spot.fare.toFixed(2)} (0 API Calls)`);
+    showToast(`📌 Manual TRAX Logged (${spotCabin.toUpperCase()}): $${spot.fare.toFixed(2)} ${activeRoute.currency}`);
   };
 
   const handleUntrackRoute = () => {
@@ -1438,15 +1759,138 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleAutoAnchorTarget = (cabin: CabinClass) => {
-    if (!activeRoute) return;
-    const effectivePrices = generateCabinSpecificTrajectory(activeRoute, cabin);
-    const sorted = [...effectivePrices].sort((a, b) => a - b);
-    const p25 = sorted[Math.floor(sorted.length * 0.25)] || effectivePrices[0];
+  const targetDatesSyncTimerRef = useRef<number | null>(null);
 
-    handleUpdateTargetFare(cabin, p25);
+  const handleUpdateTargetDates = (dates: string[]) => {
+    if (!activeRoute) return;
+    const cleaned = Array.from(
+      new Set(dates.map((d) => d.trim()).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))
+    ).sort();
+
+    const updatedRoute: Route = {
+      ...activeRoute,
+      targetDates: cleaned.length > 0 ? cleaned : undefined,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setRoutes((prev) => prev.map((r) => (r.id === activeRoute.id ? updatedRoute : r)));
+
+    if (targetDatesSyncTimerRef.current !== null) {
+      window.clearTimeout(targetDatesSyncTimerRef.current);
+    }
+    targetDatesSyncTimerRef.current = window.setTimeout(() => {
+      syncRouteToCloud(updatedRoute);
+      targetDatesSyncTimerRef.current = null;
+    }, 600);
+  };
+
+  const handleUpdatePlannedDates = (
+    plannedDepDate: string | undefined,
+    plannedRetDate: string | undefined
+  ) => {
+    if (!activeRoute) return;
+    const isoRx = /^\d{4}-\d{2}-\d{2}$/;
+    const cleanDep = plannedDepDate && isoRx.test(plannedDepDate) ? plannedDepDate : undefined;
+    let cleanRet =
+      activeRoute.tripType !== 'one-way' && plannedRetDate && isoRx.test(plannedRetDate)
+        ? plannedRetDate
+        : undefined;
+
+    if (cleanDep && cleanRet && cleanRet <= cleanDep) {
+      cleanRet = undefined;
+    }
+
+    const depChanged = cleanDep !== activeRoute.plannedDepDate;
+    const retChanged = cleanRet !== activeRoute.plannedRetDate;
+    if (!depChanged && !retChanged) return;
+
+    const updatedRoute: Route = {
+      ...activeRoute,
+      plannedDepDate: cleanDep,
+      plannedRetDate: cleanRet,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setRoutes((prev) => prev.map((r) => (r.id === activeRoute.id ? updatedRoute : r)));
+    syncRouteToCloud(updatedRoute);
+
+    const fmtShort = (iso: string) => {
+      const [y, m, d] = iso.split('-').map(Number);
+      return new Date(y, m - 1, d, 12, 0, 0).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+      });
+    };
+
+    if (depChanged) {
+      showToast(
+        cleanDep ? `🛫 Target departure set to ${fmtShort(cleanDep)}` : '🛫 Target departure cleared'
+      );
+    } else if (retChanged) {
+      showToast(
+        cleanRet ? `🛬 Target return set to ${fmtShort(cleanRet)}` : '🛬 Target return cleared'
+      );
+    }
+  };
+
+  const handleAutoAnchorTarget = (
+    cabin: CabinClass,
+    customFare?: number,
+    percentile: number = 25
+  ) => {
+    if (!activeRoute) return;
+    let targetVal = customFare;
+    if (targetVal === undefined || !Number.isFinite(targetVal) || targetVal <= 0) {
+      const effectivePrices = generateCabinSpecificTrajectory(activeRoute, cabin);
+      const sorted = [...effectivePrices].sort((a, b) => a - b);
+      targetVal = sorted[Math.floor(sorted.length * (percentile / 100))] || effectivePrices[0];
+    }
+
+    handleUpdateTargetFare(cabin, Math.round(targetVal));
     showToast(
-      `🎯 Auto-anchored ${cabin.toUpperCase()} target to 25th percentile: $${p25} ${activeRoute.currency}`
+      `🎯 Auto-anchored ${cabin.toUpperCase()} target to ${percentile}th percentile: $${Math.round(targetVal)} ${activeRoute.currency}`
+    );
+  };
+
+  const handleResetZurgulate = (defaultCabin: CabinClass) => {
+    if (!activeRoute) return;
+    if (targetDatesSyncTimerRef.current !== null) {
+      window.clearTimeout(targetDatesSyncTimerRef.current);
+      targetDatesSyncTimerRef.current = null;
+    }
+
+    const updatedTargets = { ...(activeRoute.targetFares || {}) };
+    const updatedCelebrations: Partial<Record<CabinClass, boolean>> =
+      typeof activeRoute.isTargetHitCelebrated === 'object' &&
+      activeRoute.isTargetHitCelebrated !== null
+        ? { ...activeRoute.isTargetHitCelebrated }
+        : {};
+
+    const hadTarget =
+      updatedTargets[activeCabin] !== undefined || updatedTargets[defaultCabin] !== undefined;
+    const hadDates = Array.isArray(activeRoute.targetDates) && activeRoute.targetDates.length > 0;
+
+    delete updatedTargets[activeCabin];
+    delete updatedTargets[defaultCabin];
+    delete updatedCelebrations[activeCabin];
+    delete updatedCelebrations[defaultCabin];
+
+    setActiveCabin(defaultCabin);
+
+    if (hadTarget || hadDates) {
+      const updatedRoute: Route = {
+        ...activeRoute,
+        targetFares: updatedTargets,
+        isTargetHitCelebrated: updatedCelebrations,
+        targetDates: undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      setRoutes((prev) => prev.map((r) => (r.id === activeRoute.id ? updatedRoute : r)));
+      syncRouteToCloud(updatedRoute);
+    }
+
+    showToast(
+      `🔫 Zurgulate reset to defaults (${CABIN_LABELS[defaultCabin]} • All Tiers • Window • 1 Bag • Card Perks ON)`
     );
   };
 
@@ -1939,6 +2383,7 @@ export const App: React.FC = () => {
             setHistoryModalInitialTab('vault');
             setIsFlightHistoryModalOpen(true);
           }}
+          onOpenFareLadders={() => setIsFareLaddersModalOpen(true)}
           onOpenGAgentSync={() => {
             setGAgentModalInitialTab('poohtrax');
             setIsGAgentSyncModalOpen(true);
@@ -1954,24 +2399,44 @@ export const App: React.FC = () => {
           isDeveloperMode={isDeveloperMode}
           isActiveRouteSeed={isSeedRoute(activeRoute)}
           activeTripsCount={routes.filter((r) => !isSeedRoute(r)).length}
+          {...(() => {
+            const activeNonSeed = routes.filter((r) => !isSeedRoute(r));
+            const activeKeys = new Set<string>();
+            activeNonSeed.forEach((r) => {
+              if (r.poohtraxId) activeKeys.add(r.poohtraxId);
+              if (r.agentRouteId) activeKeys.add(r.agentRouteId);
+              if (r.id) activeKeys.add(r.id);
+            });
+            const countQuotes = (o: (typeof vaultObservations)[number]) =>
+              o.marketStats?.offerCount || o.windowDateMatrix?.length || o.topOffers?.length || 1;
+            const activeObs = vaultObservations.filter(
+              (o) =>
+                !o.archivedAt &&
+                o.sourceSheet !== 'scrooge_grotto' &&
+                ((o.poohtraxId && activeKeys.has(o.poohtraxId)) ||
+                  (o.agentRouteId && activeKeys.has(o.agentRouteId)) ||
+                  (o.routeId && activeKeys.has(o.routeId)))
+            );
+            const scroogedObs = vaultObservations.filter((o) =>
+              Boolean(o.archivedAt || o.sourceSheet === 'scrooge_grotto')
+            );
+            const scroogedTripsCount = new Set(
+              scroogedObs.map((o) => o.poohtraxId || o.routeId || o.agentRouteId || o.id)
+            ).size;
+            return {
+              activePoohPullsCount: activeObs.length,
+              activePoohQuotesCount: activeObs.reduce((sum, o) => sum + countQuotes(o), 0),
+              scroogedTripsCount,
+              scroogedPullsCount: scroogedObs.length,
+              scroogedQuotesCount: scroogedObs.reduce((sum, o) => sum + countQuotes(o), 0),
+            };
+          })()}
           agentTripsCount={agentTripsCount}
           apiTripsCount={apiTripsCount}
           maxMonitors={maxMonitors}
           dbStatus={dbStatus}
           lastDbSync={lastDbSync}
           archiveCount={archiveCount}
-          scroogedTripsCount={
-            new Set(
-              vaultObservations
-                .filter((o) => Boolean(o.archivedAt || o.sourceSheet === 'scrooge_grotto'))
-                .map((o) => o.poohtraxId || o.routeId || o.agentRouteId || o.id)
-            ).size
-          }
-          vaultPoohCount={
-            new Set(
-              vaultObservations.map((o) => o.poohtraxId || o.routeId || o.agentRouteId || o.id)
-            ).size
-          }
           tronminalSynced={tronminalSynced}
           onSyncCloud={() => hydrateFromFirestore(true)}
           gAgentHealth={gAgentHealth}
@@ -2015,19 +2480,46 @@ export const App: React.FC = () => {
                   if (r.tripType !== 'one-way' && d1 && d2) return `${d1} – ${d2}`;
                   return d1 || 'Flexible Window';
                 };
-                const renderRouteLines = (r: Route) => (
-                  <span className="poohtrax-select-lines">
-                    <span className="poohtrax-select-line1">
-                      {(r.poohtraxId || r.trackingSource === 'agent') && (
-                        <span className="poohtrax-id-badge">
-                          🐻 {r.poohtraxId || 'G-Agent'}
-                        </span>
-                      )}
-                      <span className="poohtrax-trip-name">{r.tag}</span>
+                const renderRouteLines = (r: Route) => {
+                  const isDevSeed = isSeedRoute(r);
+                  const glance = routeGlanceMap.get(r.id);
+                  return (
+                    <span className="poohtrax-select-lines">
+                      <span className="poohtrax-select-line1">
+                        {isDevSeed ? (
+                          <span className="poohtrax-id-badge poohtrax-id-badge-dev">
+                            🐻 POOH-DEV
+                          </span>
+                        ) : (
+                          (r.poohtraxId || r.trackingSource === 'agent') && (
+                            <span className="poohtrax-id-badge">
+                              🐻 {r.poohtraxId || 'G-Agent'}
+                            </span>
+                          )
+                        )}
+                        <span className="poohtrax-trip-name">{r.tag}</span>
+                      </span>
+                      <span className="poohtrax-select-line2">
+                        {glance?.isTargetHit && glance.fare !== null ? (
+                          <span
+                            className="poohtrax-glance-pill is-hit"
+                            title={`Target Hit${glance.hitCabin ? ` (${CABIN_LABELS[glance.hitCabin]})` : ''}: $${glance.fare} ${r.currency}`}
+                          >
+                            🎯 ${glance.fare} HIT
+                          </span>
+                        ) : glance?.fare !== null && glance?.fare !== undefined ? (
+                          <span
+                            className="poohtrax-glance-pill"
+                            title={`Latest low (1 bag + perks): $${glance.fare} ${r.currency}`}
+                          >
+                            ${glance.fare}
+                          </span>
+                        ) : null}
+                        <span className="poohtrax-window-pill">📅 {formatWindow(r)}</span>
+                      </span>
                     </span>
-                    <span className="poohtrax-select-line2">{formatWindow(r)}</span>
-                  </span>
-                );
+                  );
+                };
                 return (
                   <div
                     ref={routeSelectorRef}
@@ -2049,12 +2541,9 @@ export const App: React.FC = () => {
                     {isRouteSelectorOpen && (
                       <div className="custom-select-options" style={{ display: 'block' }}>
                         <div
-                          className={`custom-option ${!activeRoute ? 'selected' : ''}`}
+                          className="custom-option poohtrax-placeholder-option"
+                          aria-disabled="true"
                           style={{ textAlign: 'center' }}
-                          onClick={() => {
-                            setSelectedRouteId(null);
-                            setIsRouteSelectorOpen(false);
-                          }}
                         >
                           {APP_CONFIG.PLACEHOLDER_SELECT_ROUTE}
                         </div>
@@ -2079,26 +2568,83 @@ export const App: React.FC = () => {
             </div>
 
             {activeRoute && (
-              <TargetSurveillanceBox
-                route={activeRoute}
-                activeCabin={activeCabin}
-                onCabinChange={setActiveCabin}
-                onUpdateTargetFare={handleUpdateTargetFare}
-                onAutoAnchorTarget={handleAutoAnchorTarget}
-              />
+              <div className="details-wrapper flight-info-window-container" id="flight-info-container">
+                <ItineraryDetails
+                  route={activeRoute}
+                  activeCabin={activeCabin}
+                  availableCabins={availableCabins}
+                  displayHorizon={activeEffectiveHorizon}
+                  windowIsoDates={(() => {
+                    if (isSeedRoute(activeRoute)) return undefined;
+                    const baseCabin = activeRoute.cabin || 'economy';
+                    const matching = vaultObservations
+                      .filter((obs) => {
+                        if (obs.mode !== 'live') return false;
+                        const matchesPooh =
+                          (activeRoute.poohtraxId && obs.poohtraxId === activeRoute.poohtraxId) ||
+                          (activeRoute.agentRouteId && obs.agentRouteId === activeRoute.agentRouteId) ||
+                          (!activeRoute.poohtraxId &&
+                            !activeRoute.agentRouteId &&
+                            obs.routeId === activeRoute.id);
+                        return matchesPooh && (obs.cabin || baseCabin) === activeCabin;
+                      })
+                      .sort((a, b) =>
+                        (a.observedAt || a.createdAt || '').localeCompare(b.observedAt || b.createdAt || '')
+                      );
+                    const latestWithMatrix = [...matching]
+                      .reverse()
+                      .find((o) => Array.isArray(o.windowDateMatrix) && o.windowDateMatrix.length > 0);
+                    if (!latestWithMatrix?.windowDateMatrix) return undefined;
+                    return Array.from(
+                      new Set(latestWithMatrix.windowDateMatrix.map((e) => e.depDate).filter(Boolean))
+                    ).sort();
+                  })()}
+                  onCabinChange={setActiveCabin}
+                  onUpdatePlannedDates={handleUpdatePlannedDates}
+                  onOpenFlightHistory={() => {
+                    setHistoryModalInitialTab('audit');
+                    setIsFlightHistoryModalOpen(true);
+                  }}
+                  flightHistoryCount={buildPoohTraxLog(activeRoute, vaultObservations).length}
+                  onTriggerLivePull={
+                    isDeveloperMode ||
+                    isSeedRoute(activeRoute) ||
+                    activeRoute.trackingSource !== 'agent' ||
+                    !(
+                      gAgentHealth &&
+                      gAgentHealth.sheetId &&
+                      gAgentHealth.status !== 'unlinked' &&
+                      gAgentHealth.status !== 'offline'
+                    )
+                      ? handleOpenLivePullModal
+                      : undefined
+                  }
+                  onOpenManualTrueUp={() => setIsManualTrueUpModalOpen(true)}
+                  onOpenFlightSpecs={() => setIsFlightSpecsModalOpen(true)}
+                  onRenameRoute={handleRenameRoute}
+                  onCopySuccess={(msg) => showToast(msg)}
+                />
+              </div>
             )}
 
             {activeRoute && (
-              <OraclePanel
+              <TargetSurveillanceBox
                 route={activeRoute}
                 activeCabin={activeCabin}
+                availableCabins={availableCabins}
+                displayHorizon={activeEffectiveHorizon}
                 vaultObservations={vaultObservations}
-                onOpenInputsModal={() => setIsBrunophesyInputsModalOpen(true)}
+                bagPricingConfig={bagPricingConfig}
+                onCabinChange={setActiveCabin}
+                onUpdateTargetFare={handleUpdateTargetFare}
+                onUpdateTargetDates={handleUpdateTargetDates}
+                onAutoAnchorTarget={handleAutoAnchorTarget}
+                onResetAll={handleResetZurgulate}
               />
             )}
           </div>
 
-          {/* Right Column: Trajectory & Data */}
+          {/* Right Column: Oracle & Trajectory */}
           <div className="right-col" style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
             {!activeRoute ? (
               <div id="empty-state-canvas">
@@ -2114,37 +2660,27 @@ export const App: React.FC = () => {
               </div>
             ) : (
               <div id="active-dashboard-canvas" style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                {/* 1. Flight Info Window (Passport Strip) */}
-                <div className="details-wrapper flight-info-window-container" id="flight-info-container">
-                  <ItineraryDetails
-                    route={activeRoute}
-                    onOpenFlightHistory={() => {
-                      setHistoryModalInitialTab('audit');
-                      setIsFlightHistoryModalOpen(true);
-                    }}
-                    flightHistoryCount={activeRoute?.historyLog?.length || 0}
-                    onTriggerLivePull={handleOpenLivePullModal}
-                    onOpenGAgentSync={() => {
-                      setGAgentModalInitialTab('poohtrax');
-                      setIsGAgentSyncModalOpen(true);
-                    }}
-                    onOpenManualTrueUp={() => setIsManualTrueUpModalOpen(true)}
-                    onOpenFlightSpecs={() => setIsFlightSpecsModalOpen(true)}
-                    onRenameRoute={handleRenameRoute}
-                    onCopySuccess={(msg) => showToast(msg)}
-                  />
-                </div>
+                {/* 1. Brunophesy Predictive Oracle (Horizontal 50/50 on Wide Screens) */}
+                <OraclePanel
+                  route={activeRoute}
+                  activeCabin={activeCabin}
+                  vaultObservations={vaultObservations}
+                  onOpenInputsModal={() => setIsBrunophesyInputsModalOpen(true)}
+                />
 
-                {/* 2. Tikimetry Price Chart (Forecast + Vault Trends) */}
+                {/* 2. Tikimetry Price Chart (Tikiality + Grottolytics) */}
                 <div className="tikimetry-chart-container" id="tikimetry-container">
                   <PriceChart
                     route={activeRoute}
                     selectedCabin={activeCabin}
+                    availableCabins={availableCabins}
                     onSelectCabin={setActiveCabin}
                     vaultObservations={vaultObservations}
                     bagPricingConfig={bagPricingConfig}
                     onChangeCheckedBags={handleChangeCheckedBags}
                     onToggleCardPerks={handleToggleCardPerks}
+                    onChangeFareTierFilter={handleChangeFareTierFilter}
+                    activeTheme={activeTheme}
                   />
                 </div>
 
@@ -2208,6 +2744,21 @@ export const App: React.FC = () => {
         onClose={() => setIsThemeModalOpen(false)}
       />
 
+      <FareLaddersModal
+        isOpen={isFareLaddersModalOpen}
+        preferredCarrierCode={
+          activeRoute?.airlines?.[0]?.trim().slice(0, 2) ||
+          vaultObservations.find(
+            (o) =>
+              activeRoute &&
+              ((activeRoute.poohtraxId && o.poohtraxId === activeRoute.poohtraxId) ||
+                o.routeId === activeRoute.id)
+          )?.carrierCode
+        }
+        activeTheme={activeTheme}
+        onClose={() => setIsFareLaddersModalOpen(false)}
+      />
+
       <SettingsModal
         isOpen={isSettingsModalOpen}
         sheetsOnly={settingsSheetsOnly}
@@ -2243,6 +2794,8 @@ export const App: React.FC = () => {
       <ManualTrueUpModal
         isOpen={isManualTrueUpModalOpen}
         route={activeRoute}
+        activeCabin={activeCabin}
+        vaultObservations={vaultObservations}
         onLogManualFare={handleLogManualFare}
         onClose={() => setIsManualTrueUpModalOpen(false)}
       />
@@ -2290,6 +2843,9 @@ export const App: React.FC = () => {
         <FlightSpecsModal
           route={activeRoute}
           activeCabin={activeCabin}
+          availableCabins={availableCabins}
+          displayHorizon={activeEffectiveHorizon}
+          vaultObservations={vaultObservations}
           bagPricingConfig={bagPricingConfig}
           onRenameRoute={handleRenameRoute}
           onCopySuccess={(msg) => showToast(msg)}

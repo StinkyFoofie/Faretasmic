@@ -1668,51 +1668,6 @@ async function handleWaterfallSearch(req: Request, res: Response, forcedProvider
 
 app.post('/api/waterfall/search', (req, res) => handleWaterfallSearch(req, res));
 
-// Backward-compatible legacy /api/ignav/* endpoints
-app.get('/api/ignav/status', async (req: Request, res: Response) => {
-  purgeExpiredCache();
-  const configured = isProviderConfigured('ignav');
-  const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
-  const health = await checkIgnavHealth(forceRefresh);
-
-  return res.json({
-    mode: configured ? 'live' : 'fixture',
-    configured,
-    upstreamOnline: health.upstreamOnline,
-    upstreamStatus: health.upstreamStatus,
-    httpStatus: health.httpStatus,
-    latencyMs: health.latencyMs,
-    checkedAt: health.checkedAt,
-    ...(health.error ? { error: health.error } : {}),
-    cacheTtlSeconds: Math.floor(CACHE_TTL_MS / 1000),
-    activeCacheEntries: searchCache.size,
-  });
-});
-
-app.post('/api/ignav/cache/check', (req: Request, res: Response) => {
-  req.body = { ...req.body, preferredProvider: 'ignav' };
-  const preferred: ProviderPreference = 'ignav';
-  const plan = resolveWaterfallPlan(preferred, [], req.body?.allowIgnavReserve === true);
-  if (!req.body?.origin || !req.body?.dest || !req.body?.depDate) {
-    return res.json({ hit: false, mode: plan.mode });
-  }
-  const normalized = buildNormalizedSearchRequest(req.body);
-  const existing = searchCache.get(buildCacheKey('ignav', plan.mode, normalized));
-  if (existing && Date.now() - existing.cachedAt < CACHE_TTL_MS) {
-    const ageMs = Date.now() - existing.cachedAt;
-    return res.json({
-      hit: true,
-      mode: existing.mode,
-      cachedAt: existing.cachedAtIso,
-      ageSeconds: Math.floor(ageMs / 1000),
-      expiresInSeconds: Math.max(1, Math.ceil((CACHE_TTL_MS - ageMs) / 1000)),
-    });
-  }
-  return res.json({ hit: false, mode: plan.mode });
-});
-
-app.post('/api/ignav/search', (req, res) => handleWaterfallSearch(req, res, 'ignav'));
-
 // Vite Middleware mounting (Dev) vs Static Serving (Prod)
 async function startServer() {
   if (!isProduction) {

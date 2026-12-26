@@ -38,6 +38,41 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({
   const cMid = grounding.isGrounded ? grounding.blendedMid : modelMid;
   const cRange = Math.max(1, cHigh - cLow);
 
+  const latestGoogleInsight = (() => {
+    if (grounding.googleFlightInsight && grounding.googleFlightInsight.trim()) {
+      return grounding.googleFlightInsight.trim();
+    }
+    if (route.latestNote && route.latestNote.startsWith('🤖 G-Agent:')) {
+      const stripped = route.latestNote.replace(/^🤖\s*G-Agent:\s*/i, '').trim();
+      if (stripped && !stripped.startsWith('$')) return stripped;
+    }
+    return null;
+  })();
+
+  const latestInsightMeta = (() => {
+    const rawTs = grounding.latestObservedAt || route.latestPullAt;
+    if (!rawTs) return null;
+    const d = new Date(rawTs);
+    if (Number.isNaN(d.getTime())) return null;
+    try {
+      const dateLabel = d.toLocaleDateString('en-US', {
+        month: 'short',
+        day: '2-digit',
+        year: 'numeric',
+      });
+      const timePart = d.toLocaleTimeString('en-US', {
+        hour12: false,
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        timeZoneName: 'short',
+      });
+      return { dateLabel, fullLabel: `${dateLabel} @ ${timePart}` };
+    } catch {
+      return null;
+    }
+  })();
+
   // Standard deviation and volatility ratio
   const n = effectiveDataPoints.length;
   const mean = effectiveDataPoints.reduce((acc, v) => acc + v, 0) / (n || 1);
@@ -262,9 +297,12 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({
         )}
       </div>
 
-      {/* Speedometer Confidence Dial SVG with Animated Orbiting Percentage */}
-      <div
-        className="speedometer-wrapper"
+      {/* Responsive 2-Column Body: Smolder + Verdict (Left) | 4 KPIs + Google Insight (Right) */}
+      <div className="oracle-body-split">
+        <div className="oracle-left-half">
+          {/* Speedometer Confidence Dial SVG with Animated Orbiting Percentage */}
+          <div
+            className="speedometer-wrapper"
         style={{
           display: 'flex',
           flexDirection: 'column',
@@ -475,7 +513,7 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({
         >
           {grounding.isGrounded && (
             <span
-              title={`Blended ${Math.round(grounding.blendWeight * 100)}% Scrooge Grotto empirical truth (${grounding.liveSampleCount} live pulls)`}
+              title={`Blended ${Math.round(grounding.blendWeight * 100)}% Scrooge Grotto empirical truth (${grounding.liveSampleCount} live ${grounding.liveSampleCount === 1 ? 'Hunny' : 'Hunnys'})`}
               style={{
                 background: 'var(--bg-input)',
                 border: '1px solid var(--accent)',
@@ -525,9 +563,11 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({
         </div>
       )}
 
-      {/* 4 Pillars Analytics Grid */}
-      <div
-        className="oracle-pillars-grid"
+        </div>
+        <div className="oracle-right-half">
+          {/* 4 Pillars Analytics Grid */}
+          <div
+            className="oracle-pillars-grid"
         style={{
           display: 'grid',
           gridTemplateColumns: '1fr 1fr',
@@ -624,6 +664,37 @@ export const OraclePanel: React.FC<OraclePanelProps> = ({
           >
             {targetDeltaLabel}
           </div>
+        </div>
+      </div>
+
+      {/* Latest Pull Google Flights Insight */}
+      {latestGoogleInsight && (
+        <div
+          className="itinerary-note-banner"
+          id="oracle-google-flight-insight"
+          style={{ marginTop: '8px', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}
+          title={
+            latestInsightMeta
+              ? `Last Hunny: ${latestInsightMeta.fullLabel}`
+              : 'From last G-Agent Hunny'
+          }
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '12.5px', lineHeight: 1 }}>💡</span>
+            <strong style={{ color: 'var(--accent)', letterSpacing: '0.2px' }}>
+              GOOGLE FLIGHTS INSIGHT
+            </strong>
+            {latestInsightMeta && (
+              <span style={{ color: 'var(--text-muted)', fontSize: '10.5px', fontWeight: 600 }}>
+                ({latestInsightMeta.dateLabel})
+              </span>
+            )}
+          </div>
+          <div style={{ minWidth: 0, lineHeight: 1.4, color: 'var(--text-main)' }}>
+            {latestGoogleInsight}
+          </div>
+        </div>
+      )}
         </div>
       </div>
     </div>

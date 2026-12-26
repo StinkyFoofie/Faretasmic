@@ -228,7 +228,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
                   <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--accent)' }}>
-                    POOHTRAX (Active Daily Sheet — 51 cols)
+                    POOHTRAX (Active Daily Sheet — 52 cols)
                   </span>
                   <div style={{ display: 'flex', gap: '5px' }}>
                     <button
@@ -276,7 +276,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
                   <span style={{ fontSize: '11px', fontWeight: 800, color: 'var(--accent)' }}>
-                    SCROOGE GROTTO (Archive Sheet — 52 cols)
+                    SCROOGE GROTTO (Archive Sheet — 53 cols)
                   </span>
                   <div style={{ display: 'flex', gap: '5px' }}>
                     <button

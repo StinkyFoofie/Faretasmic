@@ -11,7 +11,7 @@ import {
 } from 'firebase/firestore';
 import {
   db,
-  OWNER_EMAIL,
+  WORKSPACE_ID,
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
@@ -19,6 +19,7 @@ import {
   CabinClass,
   CurrencyType,
   DataProvider,
+  FareTier,
   MarketStats,
   OfferSummary,
   Route,
@@ -31,7 +32,7 @@ import { SEED_ROUTE_ID } from '../engine/aeroflux';
 
 export interface MarketObservation {
   id: string;
-  ownerEmail: string;
+  workspaceID: string;
   routeId?: string;
   origin: string;
   dest: string;
@@ -73,7 +74,8 @@ export interface MarketObservation {
   effectiveUsdWith1Bag?: number;
   bagFee?: number;
   fxToUsd?: number;
-  fxCadToUsd?: number;
+  fareClass?: string;
+  fareTier?: FareTier;
   carryOnIncluded?: boolean;
   freeBagsCount?: number;
   typicalLowUsd?: number;
@@ -88,7 +90,7 @@ export interface MarketObservation {
 }
 
 export interface TelemetrySettingsDoc {
-  ownerEmail: string;
+  workspaceID: string;
   apiFetches: number;
   isShieldEnabled: boolean;
   lockThreshold: number;
@@ -107,7 +109,7 @@ export interface TelemetrySettingsDoc {
 export interface SaveObservationResult {
   record: MarketObservation;
   syncedToCloud: boolean;
-  reason?: 'auth_required' | 'write_failed' | 'seed_not_archiveable';
+  reason?: 'write_failed' | 'seed_not_archiveable';
   errorMessage?: string;
 }
 
@@ -163,6 +165,21 @@ function sanitizeCabinRecord(
   return Object.keys(cleaned).length > 0 ? cleaned : undefined;
 }
 
+function sanitizeCabinBoolRecord(
+  rec?: boolean | Partial<Record<CabinClass, boolean>>
+): boolean | Partial<Record<CabinClass, boolean>> | undefined {
+  if (typeof rec === 'boolean') return rec;
+  if (!rec || typeof rec !== 'object') return undefined;
+  const allowed: CabinClass[] = ['economy', 'premium', 'business', 'first'];
+  const cleaned: Partial<Record<CabinClass, boolean>> = {};
+  for (const c of allowed) {
+    if (typeof rec[c] === 'boolean') {
+      cleaned[c] = rec[c];
+    }
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+}
+
 function sanitizeMarketStats(stats?: MarketStats): MarketStats | undefined {
   if (!stats || typeof stats !== 'object') return undefined;
   return stripUndefined({
@@ -178,6 +195,14 @@ function sanitizeMarketStats(stats?: MarketStats): MarketStats | undefined {
       ? stats.carriersObserved.map((c) => String(c).slice(0, 8)).slice(0, 15)
       : [],
   });
+}
+
+const VALID_FARE_TIERS: readonly FareTier[] = ['Basic', 'Standard', 'Extra', 'Refundable'];
+
+function sanitizeFareTier(raw?: unknown): FareTier | undefined {
+  return typeof raw === 'string' && VALID_FARE_TIERS.includes(raw as FareTier)
+    ? (raw as FareTier)
+    : undefined;
 }
 
 function sanitizeTopOffers(offers?: OfferSummary[]): OfferSummary[] | undefined {
@@ -207,11 +232,12 @@ function sanitizeTopOffers(offers?: OfferSummary[]): OfferSummary[] | undefined 
           : undefined,
       hasMixedCarriers: Boolean(o.hasMixedCarriers),
       fareClass: o.fareClass ? String(o.fareClass).slice(0, 40) : undefined,
+      fareTier: sanitizeFareTier(o.fareTier),
       aircraft: o.aircraft ? String(o.aircraft).slice(0, 60) : undefined,
       carryOnIncluded: o.carryOnIncluded !== undefined ? Boolean(o.carryOnIncluded) : undefined,
       freeBagsCount: o.freeBagsCount !== undefined ? Math.max(0, Math.round(Number(o.freeBagsCount))) : undefined,
       bagFee: o.bagFee !== undefined ? Number(o.bagFee) : undefined,
-      fxToUsd: o.fxToUsd !== undefined ? Number(o.fxToUsd) : o.fxCadToUsd !== undefined ? Number(o.fxCadToUsd) : undefined,
+      fxToUsd: o.fxToUsd !== undefined ? Number(o.fxToUsd) : undefined,
       effectiveUsdWith1Bag: o.effectiveUsdWith1Bag !== undefined ? Number(o.effectiveUsdWith1Bag) : undefined,
       bookingUrl: o.bookingUrl ? String(o.bookingUrl).slice(0, 500) : undefined,
       departureDate: o.departureDate ? String(o.departureDate).slice(0, 10) : undefined,
@@ -224,7 +250,7 @@ function sanitizeWindowCandidates(
   candidates?: WindowDateCandidate[]
 ): WindowDateCandidate[] | undefined {
   if (!Array.isArray(candidates) || candidates.length === 0) return undefined;
-  return candidates.slice(0, 5).map((c) =>
+  return candidates.slice(0, 20).map((c) =>
     stripUndefined({
       carrierCode: String(c.carrierCode || 'XX').slice(0, 6),
       operatingCarrierCode: c.operatingCarrierCode
@@ -232,6 +258,9 @@ function sanitizeWindowCandidates(
         : undefined,
       operatingCarrier: c.operatingCarrier ? String(c.operatingCarrier).slice(0, 80) : undefined,
       flightNumber: String(c.flightNumber || '0').slice(0, 20),
+      fareClass: c.fareClass ? String(c.fareClass).slice(0, 40) : undefined,
+      fareTier: sanitizeFareTier(c.fareTier),
+      carryOnIncluded: c.carryOnIncluded !== undefined ? Boolean(c.carryOnIncluded) : undefined,
       basePrice: Number(c.basePrice) || 0,
       currency: c.currency === 'CAD' ? 'CAD' : 'USD',
       rawCurrency: c.rawCurrency ? String(c.rawCurrency).toUpperCase().slice(0, 6) : undefined,
@@ -273,6 +302,9 @@ function sanitizeWindowMatrix(matrix?: WindowDateEntry[]): WindowDateEntry[] | u
         ? String(m.operatingCarrierCode).toUpperCase().slice(0, 6)
         : undefined,
       flightNumber: String(m.flightNumber || '0').slice(0, 20),
+      fareClass: m.fareClass ? String(m.fareClass).slice(0, 40) : undefined,
+      fareTier: sanitizeFareTier(m.fareTier),
+      carryOnIncluded: m.carryOnIncluded !== undefined ? Boolean(m.carryOnIncluded) : undefined,
       stops: Math.max(0, Math.round(Number(m.stops) || 0)),
       priceLevel: m.priceLevel ? String(m.priceLevel).slice(0, 30) : undefined,
       candidates: sanitizeWindowCandidates(m.candidates),
@@ -281,7 +313,7 @@ function sanitizeWindowMatrix(matrix?: WindowDateEntry[]): WindowDateEntry[] | u
 }
 
 function sanitizeObservationForCloud(
-  observation: Omit<MarketObservation, 'id' | 'createdAt' | 'ownerEmail'> & {
+  observation: Omit<MarketObservation, 'id' | 'createdAt' | 'workspaceID'> & {
     id?: string;
     createdAt?: string;
   }
@@ -300,7 +332,7 @@ function sanitizeObservationForCloud(
 
   return stripUndefined({
     id,
-    ownerEmail: OWNER_EMAIL,
+    workspaceID: WORKSPACE_ID,
     routeId: observation.routeId ? sanitizeId(observation.routeId) : undefined,
     origin: String(observation.origin).toUpperCase().slice(0, 3),
     dest: String(observation.dest).toUpperCase().slice(0, 3),
@@ -363,12 +395,9 @@ function sanitizeObservationForCloud(
         ? Number(observation.effectiveUsdWith1Bag)
         : undefined,
     bagFee: observation.bagFee !== undefined ? Number(observation.bagFee) : undefined,
-    fxToUsd:
-      observation.fxToUsd !== undefined
-        ? Number(observation.fxToUsd)
-        : observation.fxCadToUsd !== undefined
-          ? Number(observation.fxCadToUsd)
-          : undefined,
+    fxToUsd: observation.fxToUsd !== undefined ? Number(observation.fxToUsd) : undefined,
+    fareClass: observation.fareClass ? String(observation.fareClass).trim().slice(0, 40) : undefined,
+    fareTier: sanitizeFareTier(observation.fareTier),
     carryOnIncluded:
       observation.carryOnIncluded !== undefined ? Boolean(observation.carryOnIncluded) : undefined,
     freeBagsCount:
@@ -394,7 +423,7 @@ function sanitizeRouteForCloud(route: Route): Record<string, any> {
   const nowIso = new Date().toISOString();
   const payload: Record<string, any> = {
     id: validId,
-    ownerEmail: OWNER_EMAIL,
+    workspaceID: WORKSPACE_ID,
     tag: String(route.tag || `${route.origin} to ${route.dest}`).slice(0, 120),
     origin: String(route.origin || 'SFO').toUpperCase().slice(0, 3),
     dest: String(route.dest || 'JFK').toUpperCase().slice(0, 3),
@@ -467,6 +496,26 @@ function sanitizeRouteForCloud(route: Route): Record<string, any> {
         )
       : undefined,
     targetFares: sanitizeCabinRecord(route.targetFares),
+    targetDates:
+      Array.isArray(route.targetDates) && route.targetDates.length > 0
+        ? Array.from(
+            new Set(
+              route.targetDates
+                .map((d) => String(d || '').trim().slice(0, 10))
+                .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+            )
+          )
+            .sort()
+            .slice(0, 31)
+        : undefined,
+    plannedDepDate:
+      route.plannedDepDate && /^\d{4}-\d{2}-\d{2}$/.test(String(route.plannedDepDate).trim())
+        ? String(route.plannedDepDate).trim().slice(0, 10)
+        : undefined,
+    plannedRetDate:
+      route.plannedRetDate && /^\d{4}-\d{2}-\d{2}$/.test(String(route.plannedRetDate).trim())
+        ? String(route.plannedRetDate).trim().slice(0, 10)
+        : undefined,
     cabinAnchors: sanitizeCabinRecord(route.cabinAnchors),
     latestTopOffers: sanitizeTopOffers(route.latestTopOffers),
     latestMarketStats: sanitizeMarketStats(route.latestMarketStats),
@@ -481,7 +530,7 @@ function sanitizeRouteForCloud(route: Route): Record<string, any> {
         ? route.returnTimeOfDay
         : undefined,
     holidayDays: Array.isArray(route.holidayDays) ? route.holidayDays.slice(0, 90) : undefined,
-    isTargetHitCelebrated: route.isTargetHitCelebrated,
+    isTargetHitCelebrated: sanitizeCabinBoolRecord(route.isTargetHitCelebrated),
     notes: route.notes ? String(route.notes).slice(0, 500) : undefined,
     archetypeLabel: route.archetypeLabel ? String(route.archetypeLabel).slice(0, 120) : undefined,
     // v6 G-Agent Lifecycle Fields
@@ -509,7 +558,7 @@ function sanitizeRouteForCloud(route: Route): Record<string, any> {
 // 1. SCROOGE GROTTO — MARKET OBSERVATIONS (G-AGENT + 3-API WATERFALL)
 // ============================================================================
 export async function saveMarketObservation(
-  observation: Omit<MarketObservation, 'id' | 'createdAt' | 'ownerEmail'> & {
+  observation: Omit<MarketObservation, 'id' | 'createdAt' | 'workspaceID'> & {
     id?: string;
     createdAt?: string;
   }
@@ -582,7 +631,7 @@ export function getLocalObservations(): MarketObservation[] {
 export async function getCloudMarketObservations(limitCount = 100): Promise<MarketObservation[]> {
   try {
     const colRef = collection(db, OBSERVATIONS_COLLECTION);
-    const q = query(colRef, where('ownerEmail', '==', OWNER_EMAIL), limit(limitCount));
+    const q = query(colRef, where('workspaceID', '==', WORKSPACE_ID), limit(limitCount));
     const snapshot = await getDocs(q);
     const records: MarketObservation[] = [];
     snapshot.forEach((docSnap) => {
@@ -615,7 +664,7 @@ export async function loadCloudVaultObservations(
 ): Promise<{ observations: MarketObservation[]; ok: boolean }> {
   try {
     const colRef = collection(db, OBSERVATIONS_COLLECTION);
-    const q = query(colRef, where('ownerEmail', '==', OWNER_EMAIL), limit(limitCount));
+    const q = query(colRef, where('workspaceID', '==', WORKSPACE_ID), limit(limitCount));
     const snapshot = await getDocs(q);
     const records: MarketObservation[] = [];
     snapshot.forEach((docSnap) => {
@@ -649,17 +698,17 @@ export async function getCloudArchiveCount(): Promise<{ count: number; ok: boole
 }
 
 // ============================================================================
-// 2. TRACKED ROUTES — OWNER-SYNCED POOHTRAX TRIPS & ZURGULATE TARGETS
+// 2. TRACKED ROUTES — WORKSPACE-SYNCED POOHTRAX TRIPS & ZURGULATE TARGETS
 // ============================================================================
 export async function loadCloudRoutes(): Promise<{ routes: Route[]; ok: boolean }> {
   try {
     const colRef = collection(db, ROUTES_COLLECTION);
-    const q = query(colRef, where('ownerEmail', '==', OWNER_EMAIL), limit(50));
+    const q = query(colRef, where('workspaceID', '==', WORKSPACE_ID), limit(50));
     const snapshot = await getDocs(q);
     const routes: Route[] = [];
     snapshot.forEach((docSnap) => {
-      const data = docSnap.data() as Route & { ownerEmail?: string };
-      const { ownerEmail: _omit, ...routeObj } = data;
+      const data = docSnap.data() as Route & { workspaceID?: string };
+      const { workspaceID: _omit, ...routeObj } = data;
       routes.push(routeObj as Route);
     });
     routes.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
@@ -744,7 +793,7 @@ export async function saveCloudTelemetrySettings(settings: {
   lastArchiveAuditAt?: string;
 }): Promise<boolean> {
   const payload: TelemetrySettingsDoc = stripUndefined({
-    ownerEmail: OWNER_EMAIL,
+    workspaceID: WORKSPACE_ID,
     apiFetches: Math.min(100000, Math.max(0, Math.round(Number(settings.apiFetches) || 0))),
     isShieldEnabled: Boolean(settings.isShieldEnabled),
     lockThreshold: Math.min(100000, Math.max(1, Math.round(Number(settings.lockThreshold) || 700))),

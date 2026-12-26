@@ -753,7 +753,7 @@ export const AddFlightModal: React.FC<AddFlightModalProps> = ({
                 </div>
               </div>
               <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                ℹ️ Ignav live pulls currently query primary round-trip corridor ({originInput.slice(0, 3).toUpperCase() || 'ORG'} ➔ {destInput.slice(0, 3).toUpperCase() || 'DST'}); split return legs stay logged for manual routing.
+                ℹ️ Ignav live Hunnys currently query primary round-trip corridor ({originInput.slice(0, 3).toUpperCase() || 'ORG'} ➔ {destInput.slice(0, 3).toUpperCase() || 'DST'}); split return legs stay logged for manual routing.
               </div>
             </div>
           )}

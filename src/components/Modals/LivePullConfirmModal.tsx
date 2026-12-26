@@ -8,6 +8,7 @@ import {
 } from '../../types';
 import { APP_CONFIG } from '../../config';
 import { isSeedRoute } from '../../engine/aeroflux';
+import { formatCabinDisplay } from '../../engine/cabins';
 
 interface LivePullConfirmModalProps {
   isOpen: boolean;
@@ -146,7 +147,7 @@ export const LivePullConfirmModal: React.FC<LivePullConfirmModalProps> = ({
               marginBottom: '10px',
             }}
           >
-            🌱 <strong>Seed QA Sandbox (Not Archiveable):</strong> Pulls update this test route locally and are never archived to Scrooge Grotto.
+            🌱 <strong>Seed QA Sandbox (Not Archiveable):</strong> Hunnys update this test route locally and are never archived to Scrooge Grotto.
           </div>
         )}
 
@@ -163,7 +164,7 @@ export const LivePullConfirmModal: React.FC<LivePullConfirmModalProps> = ({
               marginBottom: '10px',
             }}
           >
-            🤖 <strong>G-Agent Primary Active:</strong> This Pooh already gets $0 daily pulls from POOHTRAX. Use this only for an instant mid-day API spot-check.
+            🤖 <strong>G-Agent Primary Active:</strong> This Pooh already gets $0 daily Hunnys from POOHTRAX. Use this only for an instant mid-day API spot-check.
           </div>
         )}
 
@@ -192,7 +193,7 @@ export const LivePullConfirmModal: React.FC<LivePullConfirmModalProps> = ({
                 borderRadius: '10px',
               }}
             >
-              💺 {activeCabin}
+              {formatCabinDisplay(activeCabin)}
             </span>
           </div>
 
@@ -298,7 +299,7 @@ export const LivePullConfirmModal: React.FC<LivePullConfirmModalProps> = ({
           <p style={{ margin: 0, fontSize: '11.5px', color: 'var(--text-muted)', lineHeight: '1.45' }}>
             {isLocked ? (
               <span style={{ color: 'var(--danger)', fontWeight: 'bold' }}>
-                🔒 Shield Circuit Breaker Active ({shieldPct}% monthly pool reached). Live pull blocked.
+                🔒 Shield Circuit Breaker Active ({shieldPct}% monthly pool reached). Live Hunny blocked.
               </span>
             ) : isLiveMode && isCacheWarm && !forceRefresh ? (
               <span style={{ color: 'var(--success)' }}>
@@ -451,8 +452,8 @@ export const LivePullConfirmModal: React.FC<LivePullConfirmModalProps> = ({
                 : willBurnCredit
                   ? `⚡ Pull via ${providerDisplayName} (1 Credit)`
                   : isCacheWarm
-                    ? '🧊 Load Cached Pull (0 Credits)'
-                    : `🧪 Sandbox Pull via ${providerDisplayName} (0 Credits)`}
+                    ? '🧊 Load Cached Hunny (0 Credits)'
+                    : `🧪 Sandbox Hunny via ${providerDisplayName} (0 Credits)`}
           </button>
         </div>
       </div>

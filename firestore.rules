@@ -22,21 +22,22 @@ service cloud.firestore {
     }
 
     function okOptStr(d, f, maxLen) {
-      return !(f in d) || (d[f] is string && d[f].size() <= maxLen);
+      let v = d.get(f, '');
+      return v is string && v.size() <= maxLen;
     }
 
     // Validation Blueprint: MarketObservation (/scrooge_grotto)
-    // Concise type/bound checks stay far below Firestore's 1,000-expression ceiling
-    // even when all 54 G-Agent observation fields + nested windowDateMatrix are populated.
+    // Concise type/bound checks stay well below Firestore's 1,000-expression ceiling
+    // even when all 54 G-Agent observation fields (incl. priceLevel + windowDateMatrix) are populated.
     function isValidMarketObservation(data) {
       let k = data.keys();
       return k.hasAll([
-        'id', 'ownerEmail', 'origin', 'dest', 'depDate', 'cabin',
+        'id', 'workspaceID', 'origin', 'dest', 'depDate', 'cabin',
         'observedLowestFare', 'currency', 'carrierCode', 'flightNumber',
         'observedAt', 'createdAt', 'mode'
       ]) &&
       k.hasOnly([
-        'id', 'ownerEmail', 'routeId', 'origin', 'dest', 'depDate', 'retDate',
+        'id', 'workspaceID', 'routeId', 'origin', 'dest', 'depDate', 'retDate',
         'cabin', 'pax', 'stopFilter', 'observedLowestFare', 'currency',
         'carrierCode', 'flightNumber', 'operatingCarrier', 'stops',
         'durationMinutes', 'departureTimeLocal', 'ignavId',
@@ -45,98 +46,74 @@ service cloud.firestore {
         'cached', 'topOffers', 'marketStats',
         'provider', 'sourceSheet', 'trackingMode', 'poohtraxId', 'tripName', 'agentRouteId', 'timestampNominal',
         'travelWindow', 'driftMinutes', 'effectiveUsdWith1Bag', 'bagFee',
-        'fxToUsd', 'fxCadToUsd', 'carryOnIncluded', 'freeBagsCount', 'typicalLowUsd',
+        'fxToUsd', 'fareClass', 'fareTier', 'carryOnIncluded', 'freeBagsCount', 'typicalLowUsd',
         'typicalHighUsd', 'priceLevel', 'bestValueDate', 'googleFlightInsight',
         'bookingUrl', 'aircraft', 'windowDateMatrix', 'archivedAt'
       ]) &&
       data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
-      data.ownerEmail == 'uhetonas@gmail.com' &&
-      okOptStr(data, 'routeId', 128) &&
+      data.workspaceID == 'faretasmic-primary' &&
       data.origin is string && data.origin.size() == 3 &&
       data.dest is string && data.dest.size() == 3 &&
       data.depDate is string && data.depDate.size() <= 10 &&
-      okOptStr(data, 'retDate', 10) &&
       data.cabin in ['economy', 'premium', 'business', 'first'] &&
-      data.get('pax', 1) is number &&
-      (!('stopFilter' in data) || data.stopFilter in ['nonstop', '1stop', 'any']) &&
       data.observedLowestFare is number && data.observedLowestFare > 0 && data.observedLowestFare < 100000 &&
       data.currency in ['USD', 'CAD'] &&
       data.carrierCode is string && data.carrierCode.size() >= 1 && data.carrierCode.size() <= 6 &&
       data.flightNumber is string && data.flightNumber.size() >= 1 && data.flightNumber.size() <= 20 &&
-      okOptStr(data, 'operatingCarrier', 80) &&
-      data.get('stops', 0) is number &&
-      data.get('durationMinutes', 0) is number &&
-      okOptStr(data, 'departureTimeLocal', 40) &&
-      okOptStr(data, 'ignavId', 128) &&
-      data.get('enginePredictedFare', 0) is number &&
-      data.get('predictionDelta', 0) is number &&
-      data.get('daysToDeparture', 0) is number &&
-      data.get('dayOfWeek', 0) is number &&
-      data.get('isHoliday', false) is bool &&
       data.observedAt is string && data.observedAt.size() <= 40 &&
       data.createdAt is string && data.createdAt.size() <= 40 &&
       data.mode in ['live', 'fixture'] &&
-      data.get('cached', false) is bool &&
-      (!('provider' in data) || data.provider in ['g_agent', 'serpapi', 'scrappa', 'ignav']) &&
-      (!('sourceSheet' in data) || data.sourceSheet in ['poohtrax', 'scrooge_grotto']) &&
-      (!('trackingMode' in data) || data.trackingMode in ['Lightning Lane', 'Park Hopper']) &&
+      data.get('provider', 'g_agent') in ['g_agent', 'serpapi', 'scrappa', 'ignav'] &&
+      data.get('sourceSheet', 'poohtrax') in ['poohtrax', 'scrooge_grotto'] &&
+      okOptStr(data, 'routeId', 128) &&
+      okOptStr(data, 'retDate', 10) &&
+      okOptStr(data, 'operatingCarrier', 80) &&
+      okOptStr(data, 'ignavId', 128) &&
       okOptStr(data, 'poohtraxId', 40) &&
       okOptStr(data, 'tripName', 120) &&
       okOptStr(data, 'agentRouteId', 128) &&
-      okOptStr(data, 'timestampNominal', 40) &&
-      okOptStr(data, 'travelWindow', 80) &&
-      data.get('driftMinutes', 0) is number &&
-      data.get('effectiveUsdWith1Bag', 0) is number &&
-      data.get('bagFee', 0) is number &&
-      data.get('fxToUsd', 1) is number &&
-      data.get('fxCadToUsd', 1) is number &&
-      data.get('carryOnIncluded', false) is bool &&
-      data.get('freeBagsCount', 0) is number &&
-      data.get('typicalLowUsd', 0) is number &&
-      data.get('typicalHighUsd', 0) is number &&
+      okOptStr(data, 'fareClass', 40) &&
+      (!('fareTier' in data) || data.fareTier in ['Basic', 'Standard', 'Extra', 'Refundable']) &&
       okOptStr(data, 'priceLevel', 30) &&
-      okOptStr(data, 'bestValueDate', 40) &&
       okOptStr(data, 'googleFlightInsight', 400) &&
       okOptStr(data, 'bookingUrl', 500) &&
       okOptStr(data, 'aircraft', 60) &&
       okOptStr(data, 'archivedAt', 40) &&
-      (!('windowDateMatrix' in data) || (data.windowDateMatrix is list && data.windowDateMatrix.size() <= 31 && (data.windowDateMatrix.size() == 0 || data.windowDateMatrix[0] is map))) &&
-      (!('topOffers' in data) || (data.topOffers is list && data.topOffers.size() <= 5 && (data.topOffers.size() == 0 || data.topOffers[0] is map))) &&
+      (!('windowDateMatrix' in data) || (data.windowDateMatrix is list && data.windowDateMatrix.size() <= 31)) &&
+      (!('topOffers' in data) || (data.topOffers is list && data.topOffers.size() <= 5)) &&
       (!('marketStats' in data) || (data.marketStats is map && data.marketStats.keys().hasOnly(['offerCount', 'minFare', 'medianFare', 'maxFare', 'nonstopMinFare', 'carriersObserved'])));
     }
 
-    function isValidGAgentObservationUpdate(inc, ex) {
+    function isValidGAgentObservationUpdate(inc, ex, observationId) {
       return isValidMarketObservation(inc) &&
-        ex.ownerEmail == 'uhetonas@gmail.com' &&
-        ex.get('provider', '') == 'g_agent' &&
-        inc.ownerEmail == ex.ownerEmail &&
+        ex.workspaceID == 'faretasmic-primary' &&
+        (ex.get('provider', '') == 'g_agent' || observationId.matches('^gagent_.*')) &&
+        inc.id == observationId &&
         inc.id == ex.id &&
-        inc.get('provider', '') == 'g_agent' &&
         inc.createdAt == ex.createdAt &&
-        inc.origin == ex.origin &&
-        inc.dest == ex.dest &&
-        inc.cabin == ex.cabin &&
-        inc.mode == ex.mode &&
-        inc.get('pax', 1) == ex.get('pax', 1) &&
-        inc.get('cached', false) == ex.get('cached', false);
+        inc.get('provider', '') == 'g_agent' &&
+        inc.mode == 'live';
     }
 
     // Validation Blueprint: TrackedRoute (/poohtrax)
+    // Kept concise (matching isValidMarketObservation) so updates with all optional fields
+    // (latestTopOffers, holidayDays, targetDates, isTargetHitCelebrated) stay well below
+    // Firestore's 1,000-expression evaluation ceiling.
     function isValidTrackedRoute(data) {
       let k = data.keys();
       return k.hasAll([
-        'id', 'ownerEmail', 'tag', 'origin', 'dest', 'currency',
+        'id', 'workspaceID', 'tag', 'origin', 'dest', 'currency',
         'horizon', 'trackingDuration', 'currentPrice', 'tripType',
         'depDate', 'cabin', 'stopFilter', 'updatedAt'
       ]) &&
       k.hasOnly([
-        'id', 'ownerEmail', 'tag', 'origin', 'dest', 'returnOrigin', 'returnDest',
+        'id', 'workspaceID', 'tag', 'origin', 'dest', 'returnOrigin', 'returnDest',
         'currency', 'horizon', 'trackingDuration', 'currentPrice', 'dataPoints',
         'historyLog', 'tripType', 'depDate', 'retDate', 'pax', 'cabin',
         'stopFilter', 'preBuffer', 'coreSpan', 'postBuffer', 'airlines',
         'excludedAirlines', 'children', 'infantsInSeat', 'infantsOnLap',
         'checkedBags', 'returnTimeOfDay',
-        'latestNote', 'verifiedSpots', 'targetFares', 'cabinAnchors',
+        'latestNote', 'verifiedSpots', 'targetFares', 'targetDates', 'plannedDepDate', 'plannedRetDate', 'cabinAnchors',
         'latestTopOffers', 'latestMarketStats', 'latestPullAt',
         'excludeBasicEconomy', 'timeOfDay', 'holidayDays',
         'isTargetHitCelebrated', 'notes', 'archetypeLabel',
@@ -144,71 +121,53 @@ service cloud.firestore {
         'updatedAt'
       ]) &&
       data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
-      data.ownerEmail == 'uhetonas@gmail.com' &&
+      data.workspaceID == 'faretasmic-primary' &&
       data.tag is string && data.tag.size() >= 1 && data.tag.size() <= 120 &&
       data.origin is string && data.origin.size() == 3 &&
       data.dest is string && data.dest.size() == 3 &&
-      okOptStr(data, 'returnOrigin', 3) &&
-      okOptStr(data, 'returnDest', 3) &&
       data.currency in ['USD', 'CAD'] &&
       data.horizon is number && data.horizon >= 1 && data.horizon <= 90 &&
       data.trackingDuration is number && data.trackingDuration >= 1 && data.trackingDuration <= 365 &&
       data.currentPrice is number && data.currentPrice >= 0 && data.currentPrice < 100000 &&
       data.tripType in ['round-trip', 'one-way', 'open-jaw'] &&
       data.depDate is string && data.depDate.size() <= 10 &&
-      okOptStr(data, 'retDate', 10) &&
-      data.get('pax', 1) is number &&
-      data.get('children', 0) is number &&
-      data.get('infantsInSeat', 0) is number &&
-      data.get('infantsOnLap', 0) is number &&
-      data.get('checkedBags', 0) is number &&
       data.cabin in ['economy', 'premium', 'business', 'first'] &&
       data.stopFilter in ['nonstop', '1stop', 'any'] &&
-      data.get('preBuffer', 0) is number &&
-      data.get('coreSpan', 7) is number &&
-      data.get('postBuffer', 0) is number &&
+      data.updatedAt is string && data.updatedAt.size() <= 40 &&
       okOptStr(data, 'latestNote', 300) &&
-      okOptStr(data, 'latestPullAt', 40) &&
-      data.get('excludeBasicEconomy', false) is bool &&
-      data.get('isTargetHitCelebrated', false) is bool &&
-      (!('timeOfDay' in data) || data.timeOfDay in ['anytime', 'morning', 'afternoon', 'evening']) &&
-      (!('returnTimeOfDay' in data) || data.returnTimeOfDay in ['anytime', 'morning', 'afternoon', 'evening']) &&
       okOptStr(data, 'notes', 500) &&
-      okOptStr(data, 'archetypeLabel', 120) &&
-      (!('trackingSource' in data) || data.trackingSource in ['agent', 'api']) &&
-      (!('trackingMode' in data) || data.trackingMode in ['Lightning Lane', 'Park Hopper']) &&
       okOptStr(data, 'poohtraxId', 40) &&
       okOptStr(data, 'agentRouteId', 128) &&
       okOptStr(data, 'lastSheetTripName', 120) &&
-      okOptStr(data, 'travelWindow', 80) &&
-      data.get('customNamed', false) is bool &&
-      okOptStr(data, 'lastAgentPullAt', 40) &&
-      data.updatedAt is string && data.updatedAt.size() <= 40 &&
-      (!('dataPoints' in data) || (data.dataPoints is list && data.dataPoints.size() <= 90 && (data.dataPoints.size() == 0 || data.dataPoints[0] is number))) &&
-      (!('historyLog' in data) || (data.historyLog is list && data.historyLog.size() <= 20 && (data.historyLog.size() == 0 || data.historyLog[0] is string))) &&
-      (!('airlines' in data) || (data.airlines is list && data.airlines.size() <= 20 && (data.airlines.size() == 0 || data.airlines[0] is string))) &&
-      (!('excludedAirlines' in data) || (data.excludedAirlines is list && data.excludedAirlines.size() <= 20 && (data.excludedAirlines.size() == 0 || data.excludedAirlines[0] is string))) &&
-      (!('verifiedSpots' in data) || (data.verifiedSpots is list && data.verifiedSpots.size() <= 30 && (data.verifiedSpots.size() == 0 || data.verifiedSpots[0] is map))) &&
-      (!('latestTopOffers' in data) || (data.latestTopOffers is list && data.latestTopOffers.size() <= 5 && (data.latestTopOffers.size() == 0 || data.latestTopOffers[0] is map))) &&
+      okOptStr(data, 'plannedDepDate', 10) &&
+      okOptStr(data, 'plannedRetDate', 10) &&
+      (!('trackingSource' in data) || data.trackingSource in ['agent', 'api']) &&
+      (!('trackingMode' in data) || data.trackingMode in ['Lightning Lane', 'Park Hopper']) &&
+      (!('dataPoints' in data) || (data.dataPoints is list && data.dataPoints.size() <= 90)) &&
+      (!('historyLog' in data) || (data.historyLog is list && data.historyLog.size() <= 20)) &&
+      (!('airlines' in data) || (data.airlines is list && data.airlines.size() <= 20)) &&
+      (!('verifiedSpots' in data) || (data.verifiedSpots is list && data.verifiedSpots.size() <= 30)) &&
+      (!('latestTopOffers' in data) || (data.latestTopOffers is list && data.latestTopOffers.size() <= 5)) &&
       (!('holidayDays' in data) || (data.holidayDays is list && data.holidayDays.size() <= 90)) &&
-      (!('targetFares' in data) || (data.targetFares is map && data.targetFares.keys().hasOnly(['economy', 'premium', 'business', 'first']))) &&
-      (!('cabinAnchors' in data) || (data.cabinAnchors is map && data.cabinAnchors.keys().hasOnly(['economy', 'premium', 'business', 'first']))) &&
-      (!('latestMarketStats' in data) || (data.latestMarketStats is map && data.latestMarketStats.keys().hasOnly(['offerCount', 'minFare', 'medianFare', 'maxFare', 'nonstopMinFare', 'carriersObserved'])));
+      (!('targetDates' in data) || (data.targetDates is list && data.targetDates.size() <= 31)) &&
+      (!('targetFares' in data) || (data.targetFares is map && data.targetFares.size() <= 4)) &&
+      (!('cabinAnchors' in data) || (data.cabinAnchors is map && data.cabinAnchors.size() <= 4)) &&
+      (!('latestMarketStats' in data) || (data.latestMarketStats is map && data.latestMarketStats.size() <= 6));
     }
 
     // Validation Blueprint: TelemetrySettings (/tronminal)
     function isValidTelemetrySettings(data) {
       let k = data.keys();
       return k.hasAll([
-        'ownerEmail', 'apiFetches', 'isShieldEnabled', 'lockThreshold', 'updatedAt'
+        'workspaceID', 'apiFetches', 'isShieldEnabled', 'lockThreshold', 'updatedAt'
       ]) &&
       k.hasOnly([
-        'ownerEmail', 'apiFetches', 'isShieldEnabled', 'lockThreshold',
+        'workspaceID', 'apiFetches', 'isShieldEnabled', 'lockThreshold',
         'serpapiFetches', 'scrappaFetches', 'ignavFetches', 'lastMonthlyResetYm',
         'gAgentPoohtraxId', 'gAgentGrottoId', 'lastGAgentSyncAt', 'lastArchiveAuditAt',
         'updatedAt'
       ]) &&
-      data.ownerEmail == 'uhetonas@gmail.com' &&
+      data.workspaceID == 'faretasmic-primary' &&
       data.apiFetches is number && data.apiFetches >= 0 && data.apiFetches <= 100000 &&
       data.isShieldEnabled is bool &&
       data.lockThreshold is number && data.lockThreshold >= 1 && data.lockThreshold <= 100000 &&
@@ -225,36 +184,36 @@ service cloud.firestore {
 
     // Collection 1: scrooge_grotto (Ground-truth observation ledger; API rows immutable, G-Agent rows reconcilable)
     match /scrooge_grotto/{observationId} {
-      allow get: if isValidId(observationId) && (resource == null || existing().ownerEmail == 'uhetonas@gmail.com');
-      allow list: if resource.data.ownerEmail == 'uhetonas@gmail.com';
+      allow get: if isValidId(observationId) && (resource == null || existing().workspaceID == 'faretasmic-primary');
+      allow list: if resource.data.workspaceID == 'faretasmic-primary';
       allow create: if isValidId(observationId) && isValidMarketObservation(incoming()) && incoming().id == observationId;
-      allow update: if isValidId(observationId) && isValidGAgentObservationUpdate(incoming(), existing());
+      allow update: if isValidId(observationId) && isValidGAgentObservationUpdate(incoming(), existing(), observationId);
       allow delete: if false;
     }
 
     // Collection 2: poohtrax (Zero-login always-active POOHTRAX monitored trips)
     match /poohtrax/{routeId} {
-      allow get: if isValidId(routeId) && (resource == null || existing().ownerEmail == 'uhetonas@gmail.com');
-      allow list: if resource.data.ownerEmail == 'uhetonas@gmail.com';
+      allow get: if isValidId(routeId) && (resource == null || existing().workspaceID == 'faretasmic-primary');
+      allow list: if resource.data.workspaceID == 'faretasmic-primary';
       allow create: if isValidId(routeId) && isValidTrackedRoute(incoming()) && incoming().id == routeId;
       allow update: if isValidId(routeId) &&
         isValidTrackedRoute(incoming()) &&
-        existing().ownerEmail == 'uhetonas@gmail.com' &&
-        incoming().ownerEmail == existing().ownerEmail &&
+        existing().workspaceID == 'faretasmic-primary' &&
+        incoming().workspaceID == existing().workspaceID &&
         incoming().id == existing().id;
-      allow delete: if isValidId(routeId) && existing().ownerEmail == 'uhetonas@gmail.com';
+      allow delete: if isValidId(routeId) && existing().workspaceID == 'faretasmic-primary';
     }
 
     // Collection 3: tronminal (Zero-login always-active Tronminal telemetry & G-Agent Sheet IDs)
     match /tronminal/{settingId} {
-      allow get: if isValidId(settingId) && settingId == 'telemetry' && (resource == null || existing().ownerEmail == 'uhetonas@gmail.com');
+      allow get: if isValidId(settingId) && settingId == 'telemetry' && (resource == null || existing().workspaceID == 'faretasmic-primary');
       allow list: if false;
       allow create: if isValidId(settingId) && settingId == 'telemetry' && isValidTelemetrySettings(incoming());
       allow update: if isValidId(settingId) &&
         settingId == 'telemetry' &&
         isValidTelemetrySettings(incoming()) &&
-        existing().ownerEmail == 'uhetonas@gmail.com' &&
-        incoming().ownerEmail == existing().ownerEmail &&
+        existing().workspaceID == 'faretasmic-primary' &&
+        incoming().workspaceID == existing().workspaceID &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'apiFetches', 'isShieldEnabled', 'lockThreshold',
           'serpapiFetches', 'scrappaFetches', 'ignavFetches', 'lastMonthlyResetYm',

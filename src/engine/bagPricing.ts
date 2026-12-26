@@ -1,8 +1,11 @@
 import {
   AirlineBagPerk,
   BagPricingConfig,
+  CabinClass,
   CheckedBagOption,
   CurrencyType,
+  FareTier,
+  FareTierFilter,
   OfferSummary,
   WindowDateCandidate,
   WindowDateEntry,
@@ -31,14 +34,325 @@ export const DEFAULT_BAG_PRICING_CONFIG: BagPricingConfig = {
   checkedBags: 0,
   applyCardPerks: true,
   perks: DEFAULT_AIRLINE_BAG_PERKS,
+  fareTierFilter: 'all',
 };
+
+export const FARE_TIER_ORDER: FareTier[] = ['Basic', 'Standard', 'Extra', 'Refundable'];
+
+const VALID_FARE_TIER_FILTERS = new Set<FareTierFilter>([
+  'all',
+  'standard_plus',
+  'Basic',
+  'Standard',
+  'Extra',
+  'Refundable',
+]);
+
+export function normalizeFareTier(rawTier?: string, fareClass?: string): FareTier | undefined {
+  const t = String(rawTier || '').trim().toLowerCase();
+  if (t === 'basic') return 'Basic';
+  if (t === 'standard') return 'Standard';
+  if (t === 'extra') return 'Extra';
+  if (t === 'refundable' || t === 'flex' || t === 'flexible') return 'Refundable';
+
+  const fc = String(fareClass || '').trim().toLowerCase();
+  if (!fc) return undefined;
+  if (fc.includes('basic') || fc.includes('saver') || fc.includes('light') || fc.includes('lite')) {
+    return 'Basic';
+  }
+  if (
+    fc.includes('latitude') ||
+    fc.includes('refundable') ||
+    fc.includes('flexible') ||
+    fc === 'comfort'
+  ) {
+    return 'Refundable';
+  }
+  if (
+    fc.includes('economy plus') ||
+    fc.includes('comfort+') ||
+    fc.includes('main plus') ||
+    fc.includes('main cabin extra') ||
+    fc.includes('even more space') ||
+    fc === 'flex' ||
+    fc.includes(' flex')
+  ) {
+    return 'Extra';
+  }
+  if (
+    fc.includes('standard') ||
+    fc.includes('main cabin') ||
+    fc.includes('lowest') ||
+    fc === 'economy'
+  ) {
+    return 'Standard';
+  }
+  return undefined;
+}
+
+export function matchesFareTierFilter(
+  tier: FareTier | undefined,
+  filter: FareTierFilter = 'all'
+): boolean {
+  if (!filter || filter === 'all') return true;
+  if (filter === 'standard_plus') {
+    return tier !== 'Basic';
+  }
+  return tier === filter;
+}
+
+export function getFareTierFilterShortLabel(filter: FareTierFilter = 'all'): string {
+  switch (filter) {
+    case 'all':
+      return 'All Tiers';
+    case 'standard_plus':
+      return 'No Basic';
+    case 'Basic':
+      return 'Basic';
+    case 'Standard':
+      return 'Standard';
+    case 'Extra':
+      return 'Extra';
+    case 'Refundable':
+      return 'Refundable';
+    default:
+      return 'All Tiers';
+  }
+}
+
+export function getFareTierFilterFullLabel(filter: FareTierFilter = 'all'): string {
+  switch (filter) {
+    case 'all':
+      return 'All Tiers (Basic + Standard + Extra + Refundable)';
+    case 'standard_plus':
+      return 'No Basic (Standard + Extra + Refundable)';
+    case 'Basic':
+      return 'Basic Only';
+    case 'Standard':
+      return 'Standard Only';
+    case 'Extra':
+      return 'Extra Only (Economy Plus / Flex)';
+    case 'Refundable':
+      return 'Refundable Only (Comfort / Latitude / Flexible)';
+    default:
+      return 'All Tiers';
+  }
+}
+
+export const FARE_TIER_FILTER_EMOJIS: Record<FareTierFilter, string> = {
+  all: '🏷️',
+  standard_plus: '🚫',
+  Basic: '🎒',
+  Standard: '🎟️',
+  Extra: '✨',
+  Refundable: '🔄',
+};
+
+export function getFareTierFilterEmoji(filter: FareTierFilter = 'all'): string {
+  return FARE_TIER_FILTER_EMOJIS[filter] || '🏷️';
+}
+
+export interface CabinFareTierOption {
+  filter: FareTierFilter;
+  emoji: string;
+  label: string;
+  shortLabel: string;
+  description: string;
+  group: 'catchall' | 'tier';
+}
+
+/**
+ * Returns the fare sub-class ladder options compatible with the selected primary cabin.
+ * Economy exposes the full 4-tier ladder + Std+; Premium/Business/First expose
+ * Standard (Lowest) & Refundable (Flexible), plus any additional tier if actually observed.
+ */
+export function getCabinCompatibleFareTiers(
+  cabin: CabinClass,
+  observedTiers: FareTier[] = []
+): CabinFareTierOption[] {
+  if (cabin === 'economy') {
+    return [
+      {
+        filter: 'all',
+        emoji: FARE_TIER_FILTER_EMOJIS.all,
+        label: 'All Tiers',
+        shortLabel: 'All Tiers',
+        description: 'All Economy Tiers (Basic + Standard + Extra + Refundable)',
+        group: 'catchall',
+      },
+      {
+        filter: 'standard_plus',
+        emoji: FARE_TIER_FILTER_EMOJIS.standard_plus,
+        label: 'No Basic',
+        shortLabel: 'No Basic',
+        description: 'Excludes Basic Economy (Standard + Extra + Refundable)',
+        group: 'catchall',
+      },
+      {
+        filter: 'Basic',
+        emoji: FARE_TIER_FILTER_EMOJIS.Basic,
+        label: 'Basic',
+        shortLabel: 'Basic',
+        description: 'Basic Only (Basic Economy / Saver)',
+        group: 'tier',
+      },
+      {
+        filter: 'Standard',
+        emoji: FARE_TIER_FILTER_EMOJIS.Standard,
+        label: 'Standard',
+        shortLabel: 'Standard',
+        description: 'Standard Only (Main Cabin / Economy Standard)',
+        group: 'tier',
+      },
+      {
+        filter: 'Extra',
+        emoji: FARE_TIER_FILTER_EMOJIS.Extra,
+        label: 'Extra',
+        shortLabel: 'Extra',
+        description: 'Extra Only (Economy Plus / Comfort+ / Flex)',
+        group: 'tier',
+      },
+      {
+        filter: 'Refundable',
+        emoji: FARE_TIER_FILTER_EMOJIS.Refundable,
+        label: 'Refundable',
+        shortLabel: 'Refundable',
+        description: 'Refundable Only (Comfort / Latitude / Fully Refundable)',
+        group: 'tier',
+      },
+    ];
+  }
+
+  const opts: CabinFareTierOption[] = [
+    {
+      filter: 'all',
+      emoji: FARE_TIER_FILTER_EMOJIS.all,
+      label: 'All Tiers',
+      shortLabel: 'All Tiers',
+      description: 'All Sub-Tiers for this cabin',
+      group: 'catchall',
+    },
+  ];
+
+  // Future-proof: surface No Basic / Basic or Extra on premium cabins only if G-Agent ever logs them
+  if (observedTiers.includes('Basic')) {
+    opts.push({
+      filter: 'standard_plus',
+      emoji: FARE_TIER_FILTER_EMOJIS.standard_plus,
+      label: 'No Basic',
+      shortLabel: 'No Basic',
+      description: 'Excludes Basic (Standard + higher tiers)',
+      group: 'catchall',
+    });
+    opts.push({
+      filter: 'Basic',
+      emoji: FARE_TIER_FILTER_EMOJIS.Basic,
+      label: 'Basic',
+      shortLabel: 'Basic',
+      description: 'Basic Only',
+      group: 'tier',
+    });
+  }
+
+  opts.push({
+    filter: 'Standard',
+    emoji: FARE_TIER_FILTER_EMOJIS.Standard,
+    label: 'Standard (Lowest)',
+    shortLabel: 'Standard',
+    description: 'Standard / Lowest non-refundable fare for this cabin',
+    group: 'tier',
+  });
+
+  if (observedTiers.includes('Extra')) {
+    opts.push({
+      filter: 'Extra',
+      emoji: FARE_TIER_FILTER_EMOJIS.Extra,
+      label: 'Extra',
+      shortLabel: 'Extra',
+      description: 'Extra / Mid-tier bundle for this cabin',
+      group: 'tier',
+    });
+  }
+
+  opts.push({
+    filter: 'Refundable',
+    emoji: FARE_TIER_FILTER_EMOJIS.Refundable,
+    label: 'Refundable (Flexible)',
+    shortLabel: 'Refundable',
+    description: 'Refundable / Flexible fare for this cabin',
+    group: 'tier',
+  });
+
+  return opts;
+}
+
+/**
+ * Lightweight synthetic fare tier multipliers used ONLY on QA Sandbox (no live Hunnys)
+ * so switching tiers previews realistic gauge & date-picker shifts.
+ */
+export function getSandboxTierMultiplier(
+  cabin: CabinClass,
+  filter: FareTierFilter = 'all'
+): number {
+  if (cabin === 'economy') {
+    switch (filter) {
+      case 'all':
+      case 'Basic':
+        return 1.0;
+      case 'standard_plus':
+      case 'Standard':
+        return 1.12;
+      case 'Extra':
+        return 1.28;
+      case 'Refundable':
+        return 1.44;
+      default:
+        return 1.0;
+    }
+  }
+  switch (filter) {
+    case 'all':
+    case 'Standard':
+      return 1.0;
+    case 'Extra':
+      return 1.12;
+    case 'Refundable':
+      return 1.22;
+    default:
+      return 1.0;
+  }
+}
+
+export function cycleFareTierFilter(
+  current: FareTierFilter = 'all',
+  presentTiers?: FareTier[]
+): FareTierFilter {
+  const orderedPresent =
+    presentTiers && presentTiers.length > 0
+      ? FARE_TIER_ORDER.filter((t) => presentTiers.includes(t))
+      : FARE_TIER_ORDER;
+  const sequence: FareTierFilter[] = ['all', 'standard_plus', ...orderedPresent];
+  const idx = sequence.indexOf(current);
+  if (idx === -1) return 'all';
+  return sequence[(idx + 1) % sequence.length];
+}
+
+export function formatFareClassBadge(fareClass?: string, fareTier?: FareTier): string | null {
+  const fc = String(fareClass || '').trim();
+  const tier = normalizeFareTier(fareTier, fc);
+  if (!fc && !tier) return null;
+  if (!fc && tier) return tier;
+  if (!tier) return fc;
+  if (fc.toLowerCase() === tier.toLowerCase()) return fc;
+  if (tier === 'Refundable') return `${fc} · Refund`;
+  return `${fc} · ${tier}`;
+}
 
 export interface BagPriceQuoteInput {
   basePrice: number;
   currency: CurrencyType;
   rawCurrency?: string;
   fxToUsd?: number;
-  fxCadToUsd?: number;
   carrierCode: string;
   operatingCarrierCode?: string;
   operatingCarrier?: string;
@@ -74,6 +388,7 @@ export interface ResolvedDateWinner {
   pricing: ComputedBagPrice;
   baseWinner: WindowDateCandidate;
   didFlipFromBase: boolean;
+  matchedTierFilter: boolean;
   allScored: ScoredDateCandidate[];
 }
 
@@ -114,10 +429,17 @@ export function loadBagPricingConfig(): BagPricingConfig {
           }))
       : DEFAULT_AIRLINE_BAG_PERKS;
 
+    const fareTierFilter: FareTierFilter =
+      typeof parsed?.fareTierFilter === 'string' &&
+      VALID_FARE_TIER_FILTERS.has(parsed.fareTierFilter as FareTierFilter)
+        ? (parsed.fareTierFilter as FareTierFilter)
+        : 'all';
+
     return {
       checkedBags,
       applyCardPerks,
       perks,
+      fareTierFilter,
     };
   } catch {
     return DEFAULT_BAG_PRICING_CONFIG;
@@ -205,7 +527,7 @@ export function computeEffectiveBagPrice(
   );
 
   const rawCur = (quote.rawCurrency || quote.currency || 'USD').toUpperCase();
-  const explicitFx = quote.fxToUsd ?? quote.fxCadToUsd;
+  const explicitFx = quote.fxToUsd;
   const fxToUsd =
     rawCur === 'USD'
       ? 1
@@ -308,6 +630,9 @@ function entryToFallbackCandidate(entry: WindowDateEntry): WindowDateCandidate {
     carrierCode: entry.carrierCode,
     operatingCarrierCode: entry.operatingCarrierCode,
     flightNumber: entry.flightNumber,
+    fareClass: entry.fareClass,
+    fareTier: entry.fareTier,
+    carryOnIncluded: entry.carryOnIncluded,
     basePrice: entry.basePrice,
     currency: entry.currency,
     rawCurrency: entry.rawCurrency,
@@ -322,7 +647,8 @@ function entryToFallbackCandidate(entry: WindowDateEntry): WindowDateCandidate {
 
 /**
  * Evaluates all candidates stored on a WindowDateEntry and returns the true
- * winning carrier + price under the active bag tier & Card Perks config.
+ * winning carrier + fare sub-class + price under the active fare tier, bag tier,
+ * and Card Perks config.
  */
 export function pickBestCandidateForDate(
   entry: WindowDateEntry,
@@ -330,10 +656,20 @@ export function pickBestCandidateForDate(
   targetCurrency: CurrencyType = 'USD',
   fallbackCadToUsd = 0.7
 ): ResolvedDateWinner {
-  const pool =
+  const fullPool =
     Array.isArray(entry.candidates) && entry.candidates.length > 0
       ? entry.candidates
       : [entryToFallbackCandidate(entry)];
+
+  const tierFilter: FareTierFilter = config.fareTierFilter || 'all';
+  const filteredPool =
+    tierFilter === 'all'
+      ? fullPool
+      : fullPool.filter((c) =>
+          matchesFareTierFilter(normalizeFareTier(c.fareTier, c.fareClass), tierFilter)
+        );
+  const matchedTierFilter = filteredPool.length > 0;
+  const pool = matchedTierFilter ? filteredPool : fullPool;
 
   const baseWinner = pool[0];
   const allScored: ScoredDateCandidate[] = pool
@@ -352,7 +688,8 @@ export function pickBestCandidateForDate(
   const best = allScored[0];
   const didFlipFromBase =
     best.candidate.carrierCode !== baseWinner.carrierCode ||
-    best.candidate.flightNumber !== baseWinner.flightNumber;
+    best.candidate.flightNumber !== baseWinner.flightNumber ||
+    (best.candidate.fareClass || '') !== (baseWinner.fareClass || '');
 
   return {
     depDate: entry.depDate,
@@ -361,12 +698,13 @@ export function pickBestCandidateForDate(
     pricing: best.pricing,
     baseWinner,
     didFlipFromBase,
+    matchedTierFilter,
     allScored,
   };
 }
 
 /**
- * Re-ranks Top Offers dynamically according to the active bag tier & Card Perks.
+ * Re-ranks Top Offers dynamically according to the active fare tier, bag tier & Card Perks.
  */
 export function reRankOffers(
   offers: OfferSummary[],
@@ -374,7 +712,14 @@ export function reRankOffers(
   targetCurrency: CurrencyType = 'USD',
   fallbackCadToUsd = 0.7
 ): ScoredOfferSummary[] {
-  return offers
+  const tierFilter: FareTierFilter = config.fareTierFilter || 'all';
+  const eligible =
+    tierFilter === 'all'
+      ? offers
+      : offers.filter((o) =>
+          matchesFareTierFilter(normalizeFareTier(o.fareTier, o.fareClass), tierFilter)
+        );
+  return eligible
     .map((offer) => ({
       offer,
       dynamicRank: offer.rank,
@@ -384,7 +729,6 @@ export function reRankOffers(
           currency: offer.currency,
           rawCurrency: offer.rawCurrency,
           fxToUsd: offer.fxToUsd,
-          fxCadToUsd: offer.fxCadToUsd,
           carrierCode: offer.carrierCode,
           operatingCarrierCode: offer.operatingCarrierCode,
           operatingCarrier: offer.operatingCarrier,
@@ -410,7 +754,7 @@ export function reRankOffers(
 
 /**
  * Computes the best fare for a historical Scrooge Grotto MarketObservation
- * under the active bag tier & Card Perks (used by Vault Trends charts & summary).
+ * under the active fare tier, bag tier & Card Perks (used by Vault Trends charts & summary).
  */
 export function computeObservationBagAdjustedFare(
   obs: MarketObservation,
@@ -420,38 +764,55 @@ export function computeObservationBagAdjustedFare(
   price: number;
   carrierCode: string;
   flightNumber: string;
+  fareClass?: string;
+  fareTier?: FareTier;
   appliedPerk: AirlineBagPerk | null;
   isEstimated2ndBag: boolean;
+  matchedTierFilter: boolean;
 } {
   const cur: CurrencyType = targetCurrency || obs.currency || 'USD';
-  const fallbackFx = obs.fxToUsd ?? obs.fxCadToUsd ?? 0.7;
+  const fallbackFx = obs.fxToUsd ?? 0.7;
+  const tierFilter: FareTierFilter = config.fareTierFilter || 'all';
 
-  if (config.checkedBags === 0 && cur === obs.currency) {
+  if (config.checkedBags === 0 && tierFilter === 'all' && cur === obs.currency) {
     return {
       price: Math.round(obs.observedLowestFare),
       carrierCode: obs.carrierCode,
       flightNumber: obs.flightNumber,
+      fareClass: obs.fareClass,
+      fareTier: normalizeFareTier(obs.fareTier, obs.fareClass),
       appliedPerk: null,
       isEstimated2ndBag: false,
+      matchedTierFilter: true,
     };
   }
 
-  // Prefer per-date candidates matrix when available so cross-carrier flips apply accurately
+  // Prefer per-date candidates matrix when available so cross-carrier & sub-class flips apply accurately
   if (Array.isArray(obs.windowDateMatrix) && obs.windowDateMatrix.length > 0) {
-    let best: ResolvedDateWinner | null = null;
+    let bestMatched: ResolvedDateWinner | null = null;
+    let bestFallback: ResolvedDateWinner | null = null;
     for (const entry of obs.windowDateMatrix) {
       const resolved = pickBestCandidateForDate(entry, config, cur, fallbackFx);
-      if (!best || resolved.pricing.totalPrice < best.pricing.totalPrice) {
-        best = resolved;
+      if (resolved.matchedTierFilter) {
+        if (!bestMatched || resolved.pricing.totalPrice < bestMatched.pricing.totalPrice) {
+          bestMatched = resolved;
+        }
+      }
+      if (!bestFallback || resolved.pricing.totalPrice < bestFallback.pricing.totalPrice) {
+        bestFallback = resolved;
       }
     }
-    if (best) {
+    const chosen = bestMatched || bestFallback;
+    if (chosen) {
       return {
-        price: Math.round(best.pricing.totalPrice),
-        carrierCode: best.winner.carrierCode,
-        flightNumber: best.winner.flightNumber,
-        appliedPerk: best.pricing.appliedPerk,
-        isEstimated2ndBag: best.pricing.isEstimated2ndBag,
+        price: Math.round(chosen.pricing.totalPrice),
+        carrierCode: chosen.winner.carrierCode,
+        flightNumber: chosen.winner.flightNumber,
+        fareClass: chosen.winner.fareClass,
+        fareTier: normalizeFareTier(chosen.winner.fareTier, chosen.winner.fareClass),
+        appliedPerk: chosen.pricing.appliedPerk,
+        isEstimated2ndBag: chosen.pricing.isEstimated2ndBag,
+        matchedTierFilter: Boolean(bestMatched),
       };
     }
   }
@@ -463,18 +824,21 @@ export function computeObservationBagAdjustedFare(
         price: Math.round(ranked[0].pricing.totalPrice),
         carrierCode: ranked[0].offer.carrierCode,
         flightNumber: ranked[0].offer.flightNumber,
+        fareClass: ranked[0].offer.fareClass,
+        fareTier: normalizeFareTier(ranked[0].offer.fareTier, ranked[0].offer.fareClass),
         appliedPerk: ranked[0].pricing.appliedPerk,
         isEstimated2ndBag: ranked[0].pricing.isEstimated2ndBag,
+        matchedTierFilter: true,
       };
     }
   }
 
+  const obsTier = normalizeFareTier(obs.fareTier, obs.fareClass);
   const single = computeEffectiveBagPrice(
     {
       basePrice: obs.observedLowestFare,
       currency: obs.currency,
       fxToUsd: obs.fxToUsd,
-      fxCadToUsd: obs.fxCadToUsd,
       carrierCode: obs.carrierCode,
       operatingCarrier: obs.operatingCarrier,
       freeBagsCount: obs.freeBagsCount,
@@ -489,8 +853,11 @@ export function computeObservationBagAdjustedFare(
     price: Math.round(single.totalPrice),
     carrierCode: obs.carrierCode,
     flightNumber: obs.flightNumber,
+    fareClass: obs.fareClass,
+    fareTier: obsTier,
     appliedPerk: single.appliedPerk,
     isEstimated2ndBag: single.isEstimated2ndBag,
+    matchedTierFilter: matchesFareTierFilter(obsTier, tierFilter),
   };
 }
 

@@ -8,7 +8,7 @@ import {
   formatRouteForGAgentCopy,
   GAgentSyncPlan,
 } from '../../engine/gAgentSync';
-import { OWNER_EMAIL } from '../../lib/firebase';
+import { WORKSPACE_ID } from '../../lib/firebase';
 
 export interface GAgentCommitPayload {
   plan: GAgentSyncPlan;
@@ -106,7 +106,7 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
   }, [isOpen, activeTab]);
 
   const hydratePoohtraxPlan = (csvText: string) => {
-    const plan = buildPoohtraxSyncPlan(csvText, routes, vaultObservations, OWNER_EMAIL);
+    const plan = buildPoohtraxSyncPlan(csvText, routes, vaultObservations, WORKSPACE_ID);
     setPoohtraxPlan(plan);
 
     const newChecks: Record<string, boolean> = {};
@@ -139,7 +139,7 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
   };
 
   const hydrateArchivePlan = (csvText: string) => {
-    const plan = buildArchiveReconcilePlan(csvText, routes, vaultObservations, OWNER_EMAIL);
+    const plan = buildArchiveReconcilePlan(csvText, routes, vaultObservations, WORKSPACE_ID);
     setArchivePlan(plan);
   };
 
@@ -273,10 +273,34 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
 
   if (!isOpen) return null;
 
+  const staleLinkedCardCount = poohtraxPlan
+    ? poohtraxPlan.linkedActiveRouteIds.filter((routeId) => {
+        const existing = routes.find((r) => r.id === routeId);
+        if (!existing) return false;
+        const trackKey = existing.poohtraxId || existing.agentRouteId;
+        if (!trackKey) return false;
+        const latestObs =
+          poohtraxPlan.latestObservationByAgentRoute[trackKey] ||
+          (existing.agentRouteId
+            ? poohtraxPlan.latestObservationByAgentRoute[existing.agentRouteId]
+            : undefined);
+        if (!latestObs) return false;
+        const cardLastAt = existing.lastAgentPullAt || existing.latestPullAt || '';
+        const obsAt = latestObs.observedAt || '';
+        return (
+          Boolean(obsAt && obsAt > cardLastAt) ||
+          (Boolean(obsAt && obsAt === cardLastAt) &&
+            (latestObs.marketStats?.offerCount !== existing.latestMarketStats?.offerCount ||
+              Math.round(latestObs.observedLowestFare) !== existing.currentPrice))
+        );
+      }).length
+    : 0;
+
   const hasPoohtraxActions = Boolean(
     poohtraxPlan &&
       (poohtraxPlan.newObservations.length > 0 ||
         poohtraxPlan.updatedObservations.length > 0 ||
+        staleLinkedCardCount > 0 ||
         Object.values(selectedNewIds).some(Boolean) ||
         Object.values(selectedAutoLinks).some(Boolean) ||
         Object.values(selectedNameUpdates).some(Boolean) ||
@@ -329,7 +353,7 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
                 marginTop: '3px',
               }}
             >
-              Preview daily POOHTRAX pulls, name newly discovered Poohs, or run an additive Scrooge
+              Preview daily POOHTRAX Hunnys, name newly discovered Poohs, or run an additive Scrooge
               Grotto archive check.
             </div>
           </div>
@@ -638,7 +662,7 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
                       color: 'var(--text-muted)',
                     }}
                   >
-                    New Daily Pulls
+                    New Daily Hunnys
                   </div>
                   <div
                     style={{
@@ -1113,7 +1137,7 @@ export const GAgentSyncModal: React.FC<GAgentSyncModalProps> = ({
                             </span>
                           </div>
                           <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                            Flips to 🤖 G-Agent Synced (stops routine API pulls)
+                            Flips to 🤖 G-Agent Synced (stops routine API Hunnys)
                           </div>
                         </div>
                       </div>

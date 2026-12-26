@@ -2,7 +2,7 @@ import { Airport, AirlineItem, ThemeId, ToastStyleDefinition } from './types';
 
 export const APP_CONFIG = {
   APP_TITLE: "✨ FARETASMIC!",
-  APP_VERSION: "v6",
+  APP_VERSION: "v7",
   // Verified Live G-Agent Google Sheet IDs (Read-Only Viewer mode, zero-login)
   DEFAULT_G_AGENT_POOHTRAX_ID: "1sJcjwFD1B3TF-CCts_3qc33O21sHSMHEFVqldXrEtCE",
   DEFAULT_G_AGENT_GROTTO_ID: "1qFd20RHDk1Kd_iNU24mn3ditifRhkoSzTMDnKsQA-90",
@@ -32,7 +32,7 @@ export const APP_CONFIG = {
   EMPTY_STATE_TITLE: "🔭 No Flights Monitored",
   PLACEHOLDER_ADD_CARRIER: "+ Add Carrier...",
   PLACEHOLDER_DESTINATION_IATA: "Select Destination",
-  PLACEHOLDER_SELECT_ROUTE: "-- Select Route --",
+  PLACEHOLDER_SELECT_ROUTE: "🐻 Select Route 🐻",
   PLACEHOLDER_TRIP_NAME: "Another Disney Vacation...",
   TOAST_FLIGHT_ADDED: "🚀 Flight Added! Surveillance Active",
   TOAST_SETTINGS_SAVED: "⚙️ Settings Successfully Saved",

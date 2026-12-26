@@ -352,8 +352,8 @@ export const BrunophesyInputsModal: React.FC<BrunophesyInputsModalProps> = ({
                 <span style={{ color: 'var(--text-muted)' }}>Grounding Status:</span>
                 <strong style={{ color: grounding.isGrounded ? 'var(--success)' : 'var(--text-muted)' }}>
                   {grounding.isGrounded
-                    ? `🟢 Active (${grounding.liveSampleCount} Live Pulls • ${Math.round(grounding.blendWeight * 100)}% Vault Weight)`
-                    : `Model-Only (${grounding.liveSampleCount}/3 Live Pulls for this trip)`}
+                    ? `🟢 Active (${grounding.liveSampleCount} Live ${grounding.liveSampleCount === 1 ? 'Hunny' : 'Hunnys'} • ${Math.round(grounding.blendWeight * 100)}% Vault Weight)`
+                    : `Model-Only (${grounding.liveSampleCount}/3 Live Hunnys for this trip)`}
                 </strong>
               </div>
               {grounding.observedMin !== null && grounding.observedMedian !== null && (
@@ -381,7 +381,7 @@ export const BrunophesyInputsModal: React.FC<BrunophesyInputsModalProps> = ({
                       : `Healthy Depth (+$${grounding.flashDealGapDollars} / +${grounding.flashDealGapPct}%)`}
                   </strong>
                 ) : (
-                  <span style={{ color: 'var(--text-muted)' }}>Awaiting live multi-offer pull</span>
+                  <span style={{ color: 'var(--text-muted)' }}>Awaiting live multi-offer Hunny</span>
                 )}
               </div>
             </div>

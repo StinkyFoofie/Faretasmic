@@ -1,6 +1,7 @@
 import {
   CabinClass,
   CurrencyType,
+  FareTier,
   GAgentRowStatus,
   MarketStats,
   OfferSummary,
@@ -14,10 +15,11 @@ import {
 import { MarketObservation } from '../services/marketVault';
 import { AIRPORT_DICTIONARY } from '../config';
 import { SEED_ROUTE_ID, generateAeroFluxTrajectory } from './aeroflux';
+import { normalizeFareTier } from './bagPricing';
 
 // ============================================================================
 // FARETASMIC! v6 G-AGENT CSV PARSER, DIFF ENGINE & ARCHIVE RECONCILER
-// Strictly aligned with 51-col POOHTRAX + 52-col Scrooge Grotto CSV contract
+// Strictly aligned with 52-col POOHTRAX + 53-col Scrooge Grotto CSV contract
 // ============================================================================
 
 export interface ParsedGAgentRow {
@@ -64,6 +66,7 @@ export interface ParsedGAgentRow {
   currency: CurrencyType;
   rawCurrency: string;
   fareClass: string;
+  fareTier: FareTier;
   carryOnIncluded: boolean;
   freeBagsCount: number;
   bagFee: number;
@@ -500,7 +503,12 @@ export function parseGAgentCsv(csvText: string): GAgentParseResult {
     const operatingAirlineCode = normalizeAirlineCode(operatingAirlineRaw, '');
     const flightNumOnly = normalizeFlightNumberOnly(flightNumberRaw, carrierCode);
     const rank = Math.max(1, Math.round(parseNum(get('rank'), 1)));
-    const fareClass = get('fare_class');
+    const rawFareClass = get('fare_class');
+    const fareClass = rawFareClass.includes('/')
+      ? rawFareClass.split('/').slice(-1)[0].trim() || rawFareClass
+      : rawFareClass || 'Standard';
+    const fareTier: FareTier = normalizeFareTier(get('fare_tier'), fareClass) || 'Standard';
+    const cabin = normalizeCabin(get('cabin'));
     const returnDate = get('return_date').slice(0, 10);
     const basePrice = parseNum(get('base_price'), 0);
     const rawCurrency = get('currency').toUpperCase() || 'USD';
@@ -546,14 +554,16 @@ export function parseGAgentCsv(csvText: string): GAgentParseResult {
       continue;
     }
 
+    // 7-part dedup key aligned with G-Agent CSV v2 contract:
+    // (timestamp_nominal, route_id, departure_date, return_date, flight_number, cabin, fare_class)
     const compositeKey = [
       timestampNominal,
-      primaryKey,
       routeId || primaryKey,
       departureDate,
       returnDate || 'OW',
       flightNumberRaw ? `${carrierCode}${flightNumOnly}` : `rank_${rank}`,
-      fareClass || 'STD',
+      cabin,
+      fareClass,
     ].join('|');
 
     const departTime = get('departure_time');
@@ -591,7 +601,7 @@ export function parseGAgentCsv(csvText: string): GAgentParseResult {
       daysOut: computedDaysOut,
       dayOfWeek: '',
       pax: Math.max(1, Math.min(9, Math.round(parseNum(get('pax'), 1)))),
-      cabin: normalizeCabin(get('cabin')),
+      cabin,
       rank,
       airline: carrierCode,
       operatingAirlineCode,
@@ -613,6 +623,7 @@ export function parseGAgentCsv(csvText: string): GAgentParseResult {
       currency,
       rawCurrency,
       fareClass,
+      fareTier,
       carryOnIncluded: parseBool(get('carry_on_included')),
       freeBagsCount,
       bagFee,
@@ -657,7 +668,7 @@ export function parseGAgentCsv(csvText: string): GAgentParseResult {
 // ============================================================================
 export function groupRowsIntoObservations(
   rows: ParsedGAgentRow[],
-  ownerEmail: string,
+  workspaceID: string,
   sourceSheet: 'poohtrax' | 'scrooge_grotto',
   routeIdResolver?: (primaryKey: string, agentRouteId: string) => string
 ): MarketObservation[] {
@@ -707,10 +718,13 @@ export function groupRowsIntoObservations(
       carriersObserved,
     };
 
-    // Build Top-5 offers preserving native currency + rich G-Agent metadata
+    // Build Top-5 offers preserving native currency + rich G-Agent sub-class metadata
     const topOffers: OfferSummary[] = sorted.slice(0, 5).map((r, idx) => ({
       rank: idx + 1,
-      ignavId: sanitizeFirestoreId(`ga_${r.routeId}_${r.departureDate}_${r.airline}${r.flightNumber}`, 120),
+      ignavId: sanitizeFirestoreId(
+        `ga_${r.routeId}_${r.departureDate}_${r.airline}${r.flightNumber}_${r.fareClass}`,
+        120
+      ),
       amount: Math.round(r.basePrice * 100) / 100,
       currency: r.currency,
       ...(r.rawCurrency && r.rawCurrency !== r.currency ? { rawCurrency: r.rawCurrency } : {}),
@@ -725,6 +739,7 @@ export function groupRowsIntoObservations(
       ...(r.returnDate ? { returnStops: r.returnStops, returnDurationMinutes: r.returnDurationMin } : {}),
       hasMixedCarriers: Boolean(r.returnAirline && r.returnAirline !== r.airline),
       ...(r.fareClass ? { fareClass: r.fareClass.slice(0, 40) } : {}),
+      fareTier: r.fareTier,
       ...(r.aircraft ? { aircraft: r.aircraft.slice(0, 60) } : {}),
       carryOnIncluded: r.carryOnIncluded,
       freeBagsCount: r.freeBagsCount,
@@ -736,8 +751,8 @@ export function groupRowsIntoObservations(
       ...(r.priceLevel ? { priceLevel: r.priceLevel.slice(0, 30) } : {}),
     }));
 
-    // Compact per-date window breakdown WITH up to 5 carrier candidates per date
-    // so Base / 1 Bag / 2 Bags + Card Perks can dynamically re-rank winners per date!
+    // Compact per-date window breakdown WITH up to 20 carrier/sub-class candidates per date
+    // so Fare Tier + Base / 1 Bag / 2 Bags + Card Perks can dynamically re-rank winners per date!
     const rowsByDate = new Map<string, ParsedGAgentRow[]>();
     for (const r of sorted) {
       const list = rowsByDate.get(r.departureDate);
@@ -749,11 +764,14 @@ export function groupRowsIntoObservations(
       .slice(0, 31)
       .map(([, dayRows]) => {
         const best = dayRows[0];
-        const candidates: WindowDateCandidate[] = dayRows.slice(0, 5).map((r) => ({
+        const candidates: WindowDateCandidate[] = dayRows.slice(0, 20).map((r) => ({
           carrierCode: r.airline,
           operatingCarrierCode: r.operatingAirlineCode,
           operatingCarrier: r.operatingAirline.slice(0, 80),
           flightNumber: r.flightNumber,
+          ...(r.fareClass ? { fareClass: r.fareClass.slice(0, 40) } : {}),
+          fareTier: r.fareTier,
+          carryOnIncluded: r.carryOnIncluded,
           basePrice: Math.round(r.basePrice * 100) / 100,
           currency: r.currency,
           ...(r.rawCurrency && r.rawCurrency !== r.currency ? { rawCurrency: r.rawCurrency } : {}),
@@ -780,6 +798,9 @@ export function groupRowsIntoObservations(
           carrierCode: best.airline,
           operatingCarrierCode: best.operatingAirlineCode,
           flightNumber: best.flightNumber,
+          ...(best.fareClass ? { fareClass: best.fareClass.slice(0, 40) } : {}),
+          fareTier: best.fareTier,
+          carryOnIncluded: best.carryOnIncluded,
           stops: best.stops,
           ...(best.priceLevel ? { priceLevel: best.priceLevel.slice(0, 30) } : {}),
           candidates,
@@ -809,7 +830,7 @@ export function groupRowsIntoObservations(
 
     const obs: MarketObservation = {
       id: obsId,
-      ownerEmail,
+      workspaceID,
       routeId: resolvedRouteId,
       origin: winner.origin,
       dest: winner.destination,
@@ -851,6 +872,8 @@ export function groupRowsIntoObservations(
       effectiveUsdWith1Bag: winner.effectiveUsdWith1Bag,
       bagFee: winner.bagFee,
       fxToUsd: winner.fxToUsd,
+      ...(winner.fareClass ? { fareClass: winner.fareClass.slice(0, 40) } : {}),
+      fareTier: winner.fareTier,
       carryOnIncluded: winner.carryOnIncluded,
       freeBagsCount: winner.freeBagsCount,
       ...(typicalLowRow?.typicalLowUsd !== undefined ? { typicalLowUsd: typicalLowRow.typicalLowUsd } : {}),
@@ -884,9 +907,22 @@ function datesWithinWindow(targetDep: string, minDep: string, maxDep: string): b
   return t >= lo && t <= hi;
 }
 
+function buildMatrixCandidateSignature(obs: MarketObservation): string {
+  if (!Array.isArray(obs.windowDateMatrix) || obs.windowDateMatrix.length === 0) return '';
+  return obs.windowDateMatrix
+    .map((e) => {
+      const cands = (e.candidates || [])
+        .map(
+          (c) =>
+            `${c.carrierCode}${c.flightNumber}:${c.fareClass || ''}:${c.fareTier || ''}:${c.carryOnIncluded ?? ''}:${c.basePrice}:${c.freeBagsCount ?? ''}`
+        )
+        .join(',');
+      return `${e.depDate}[${cands}]`;
+    })
+    .join(';');
+}
+
 function hasObservationChanged(existing: MarketObservation, incoming: MarketObservation): boolean {
-  const existingHasCandidates = Boolean(existing.windowDateMatrix?.[0]?.candidates?.length);
-  const incomingHasCandidates = Boolean(incoming.windowDateMatrix?.[0]?.candidates?.length);
   return (
     Math.abs((existing.observedLowestFare || 0) - (incoming.observedLowestFare || 0)) > 0.01 ||
     (existing.marketStats?.offerCount || 0) !== (incoming.marketStats?.offerCount || 0) ||
@@ -894,6 +930,9 @@ function hasObservationChanged(existing: MarketObservation, incoming: MarketObse
     (existing.typicalLowUsd ?? null) !== (incoming.typicalLowUsd ?? null) ||
     (existing.typicalHighUsd ?? null) !== (incoming.typicalHighUsd ?? null) ||
     (existing.carrierCode || '') !== (incoming.carrierCode || '') ||
+    (existing.fareClass || '') !== (incoming.fareClass || '') ||
+    (existing.fareTier || '') !== (incoming.fareTier || '') ||
+    (existing.carryOnIncluded ?? null) !== (incoming.carryOnIncluded ?? null) ||
     (existing.poohtraxId || '') !== (incoming.poohtraxId || '') ||
     (existing.tripName || '') !== (incoming.tripName || '') ||
     (existing.trackingMode || '') !== (incoming.trackingMode || '') ||
@@ -905,7 +944,7 @@ function hasObservationChanged(existing: MarketObservation, incoming: MarketObse
     (existing.priceLevel || '') !== (incoming.priceLevel || '') ||
     (existing.bestValueDate || '') !== (incoming.bestValueDate || '') ||
     (existing.durationMinutes || 0) !== (incoming.durationMinutes || 0) ||
-    existingHasCandidates !== incomingHasCandidates
+    buildMatrixCandidateSignature(existing) !== buildMatrixCandidateSignature(incoming)
   );
 }
 
@@ -913,7 +952,7 @@ export function buildPoohtraxSyncPlan(
   csvText: string,
   existingRoutes: Route[],
   existingObservations: MarketObservation[],
-  ownerEmail: string
+  workspaceID: string
 ): GAgentSyncPlan {
   const parseResult = parseGAgentCsv(csvText);
 
@@ -1017,7 +1056,7 @@ export function buildPoohtraxSyncPlan(
   // Group into daily observations using resolved FARETASMIC! routeId
   const allGroupedObservations = groupRowsIntoObservations(
     parseResult.bookableRows,
-    ownerEmail,
+    workspaceID,
     'poohtrax',
     (primaryKey) => {
       const matched = matchedExistingByTrackKey.get(primaryKey);
@@ -1165,12 +1204,12 @@ export function buildArchiveReconcilePlan(
   archiveCsvText: string,
   existingRoutes: Route[],
   existingObservations: MarketObservation[],
-  ownerEmail: string
+  workspaceID: string
 ): ArchiveReconcilePlan {
   const parseResult = parseGAgentCsv(archiveCsvText);
   const grouped = groupRowsIntoObservations(
     parseResult.bookableRows,
-    ownerEmail,
+    workspaceID,
     'scrooge_grotto',
     (primaryKey, agentRouteId) => {
       const match = existingRoutes.find(

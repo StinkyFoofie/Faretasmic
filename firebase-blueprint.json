@@ -11,9 +11,9 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "ownerEmail": {
+        "workspaceID": {
           "type": "string",
-          "description": "Verified owner email address",
+          "description": "Neutral workspace partition key ('faretasmic-primary')",
           "maxLength": 120
         },
         "routeId": {
@@ -196,8 +196,15 @@
           "type": "number",
           "description": "Exchange rate converting row currency to USD (1 for USD)"
         },
-        "fxCadToUsd": {
-          "type": "number"
+        "fareClass": {
+          "type": "string",
+          "description": "Exact carrier-branded fare sub-class (e.g., Basic, Standard, Flex, Economy Plus, Latitude)",
+          "maxLength": 40
+        },
+        "fareTier": {
+          "type": "string",
+          "description": "Standardized 4-tier fare ladder bucket",
+          "enum": ["Basic", "Standard", "Extra", "Refundable"]
         },
         "carryOnIncluded": {
           "type": "boolean"
@@ -233,7 +240,7 @@
         },
         "windowDateMatrix": {
           "type": "array",
-          "description": "Compact best-per-date breakdown across travel window"
+          "description": "Per-date travel window breakdown bundling up to 20 carrier/sub-class candidates per date"
         },
         "archivedAt": {
           "type": "string",
@@ -242,7 +249,7 @@
       },
       "required": [
         "id",
-        "ownerEmail",
+        "workspaceID",
         "origin",
         "dest",
         "depDate",
@@ -267,9 +274,9 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "ownerEmail": {
+        "workspaceID": {
           "type": "string",
-          "description": "Verified owner email address",
+          "description": "Neutral workspace partition key ('faretasmic-primary')",
           "maxLength": 120
         },
         "tag": {
@@ -361,6 +368,20 @@
         "targetFares": {
           "type": "object"
         },
+        "targetDates": {
+          "type": "array",
+          "description": "Optional analytics window filter dates (YYYY-MM-DD) within the travel window for Zurgulate and Tikimetry"
+        },
+        "plannedDepDate": {
+          "type": "string",
+          "description": "Optional user-selected target departure date (YYYY-MM-DD) in PeterPlanifest",
+          "maxLength": 10
+        },
+        "plannedRetDate": {
+          "type": "string",
+          "description": "Optional user-selected target return date (YYYY-MM-DD) in PeterPlanifest for round-trip/open-jaw flights",
+          "maxLength": 10
+        },
         "cabinAnchors": {
           "type": "object"
         },
@@ -383,6 +404,10 @@
         },
         "holidayDays": {
           "type": "array"
+        },
+        "isTargetHitCelebrated": {
+          "type": "object",
+          "description": "Per-cabin boolean map (or legacy boolean) tracking whether target fare hit celebration was triggered"
         },
         "notes": {
           "type": "string",
@@ -452,7 +477,7 @@
       },
       "required": [
         "id",
-        "ownerEmail",
+        "workspaceID",
         "tag",
         "origin",
         "dest",
@@ -472,8 +497,9 @@
       "description": "Owner-synced G-Agent Sheet IDs, 3-API Waterfall token counters, monthly reset state, and Fetch Shield settings",
       "type": "object",
       "properties": {
-        "ownerEmail": {
+        "workspaceID": {
           "type": "string",
+          "description": "Neutral workspace partition key ('faretasmic-primary')",
           "maxLength": 120
         },
         "apiFetches": {
@@ -520,7 +546,7 @@
         }
       },
       "required": [
-        "ownerEmail",
+        "workspaceID",
         "apiFetches",
         "isShieldEnabled",
         "lockThreshold",

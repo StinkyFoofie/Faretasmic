@@ -11,10 +11,13 @@ import {
   filterVaultObservations,
   computeVaultSummaryKpis,
   computeTrendSeries,
-  computeBucketDepth,
+  computeRepeatTripBreakdown,
   computeCarrierLeaderboard,
   computeOracleAccuracy,
 } from '../../engine/vaultAnalytics';
+import { isSeedRoute } from '../../engine/aeroflux';
+import { CABIN_ORDER, formatCabinDisplay, getUnavailableCabinTooltip } from '../../engine/cabins';
+import { useOutsideClick } from '../../hooks/useOutsideClick';
 
 interface FlightHistoryModalProps {
   isOpen: boolean;
@@ -27,27 +30,355 @@ interface FlightHistoryModalProps {
   onClose: () => void;
 }
 
-interface ParsedHistoryItem {
+export interface TraxLogRow {
   id: string;
-  dateStr: string;
-  carrier: string;
-  eventType: string;
-  changeStr: string;
+  timestampMs: number;
+  timestampLabel: string;
+  sourceKind: 'g_agent' | 'manual' | 'live_api' | 'sandbox' | 'system';
+  sourceLabel: string;
+  carriers: string[];
+  cheapestCarriers: string[];
+  cabin: CabinClass;
+  fareLabel: string;
+  depDateLabel: string;
   notes: string;
 }
 
-const CABIN_LABELS: Record<CabinClass, string> = {
-  economy: 'Economy',
-  premium: 'Premium',
-  business: 'Business',
-  first: 'First',
-};
+function formatMilitaryTimestamp(iso?: string): { ms: number; label: string } {
+  if (!iso) return { ms: 0, label: '—' };
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return { ms: 0, label: iso };
+  try {
+    const datePart = d.toLocaleDateString('en-US', {
+      month: 'short',
+      day: '2-digit',
+      year: 'numeric',
+    });
+    const timePart = d.toLocaleTimeString('en-US', {
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      timeZoneName: 'short',
+    });
+    return { ms: d.getTime(), label: `${datePart} @ ${timePart}` };
+  } catch {
+    return { ms: d.getTime(), label: iso };
+  }
+}
 
-function formatDuration(mins: number): string {
-  if (!mins || mins <= 0) return '—';
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+function formatCalendarDate(raw?: string): string {
+  const cleaned = (raw || '').trim();
+  if (!cleaned || cleaned === '—') return '—';
+  const ymd = cleaned.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const d = ymd
+    ? new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]))
+    : new Date(cleaned);
+  if (Number.isNaN(d.getTime())) return cleaned;
+  try {
+    return d.toLocaleDateString('en-US', {
+      month: 'short',
+      day: '2-digit',
+      year: 'numeric',
+    });
+  } catch {
+    return cleaned;
+  }
+}
+
+function extractTwoLetterCode(raw?: string): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().toUpperCase();
+  const match = cleaned.match(/^([A-Z0-9]{2})(?:\b|[\s\d-])/);
+  if (match && match[1] !== 'XX') return match[1];
+  if (/^[A-Z0-9]{2}$/.test(cleaned) && cleaned !== 'XX') return cleaned;
+  return null;
+}
+
+function extractAllObservationCarriers(obs: MarketObservation): {
+  carriers: string[];
+  cheapestCarriers: string[];
+} {
+  const codes = new Set<string>();
+  const cheapest = new Set<string>();
+  const minFare = Number(obs.observedLowestFare);
+  const obsCurrency = (obs.currency || 'USD').toUpperCase();
+
+  const toComparableFare = (
+    fare?: number,
+    currency?: string,
+    fxToUsd?: number
+  ): number => {
+    const num = Number(fare);
+    if (!Number.isFinite(num) || num <= 0) return NaN;
+    const itemCur = (currency || obsCurrency).toUpperCase();
+    if (obsCurrency === 'USD' && itemCur !== 'USD') {
+      const fx = Number(fxToUsd ?? obs.fxToUsd);
+      if (Number.isFinite(fx) && fx > 0) {
+        return Math.round(num * fx * 100) / 100;
+      }
+      return NaN;
+    }
+    return Math.round(num * 100) / 100;
+  };
+
+  const add = (
+    raw?: string,
+    fare?: number,
+    currency?: string,
+    fxToUsd?: number
+  ) => {
+    const code = extractTwoLetterCode(raw);
+    if (!code) return;
+    codes.add(code);
+    const comparable = toComparableFare(fare, currency, fxToUsd);
+    if (
+      Number.isFinite(comparable) &&
+      Number.isFinite(minFare) &&
+      Math.abs(comparable - minFare) <= 0.5
+    ) {
+      cheapest.add(code);
+    }
+  };
+
+  const winnerCode = extractTwoLetterCode(obs.carrierCode);
+  if (winnerCode) {
+    codes.add(winnerCode);
+    cheapest.add(winnerCode);
+  }
+
+  if (Array.isArray(obs.topOffers)) {
+    for (const offer of obs.topOffers) {
+      add(
+        offer.carrierCode,
+        Number(offer.amount),
+        offer.rawCurrency || offer.currency,
+        offer.fxToUsd
+      );
+    }
+  }
+  if (Array.isArray(obs.windowDateMatrix)) {
+    for (const entry of obs.windowDateMatrix) {
+      add(
+        entry.carrierCode,
+        Number(entry.basePrice),
+        entry.rawCurrency || entry.currency,
+        entry.fxToUsd
+      );
+      if (Array.isArray(entry.candidates)) {
+        for (const cand of entry.candidates) {
+          add(
+            cand.carrierCode,
+            Number(cand.basePrice),
+            cand.rawCurrency || cand.currency,
+            cand.fxToUsd
+          );
+        }
+      }
+    }
+  }
+
+  return {
+    carriers: Array.from(codes).sort((a, b) => a.localeCompare(b)),
+    cheapestCarriers: Array.from(cheapest).sort((a, b) => a.localeCompare(b)),
+  };
+}
+
+function parseCabinToken(raw?: string, fallback: CabinClass = 'economy'): CabinClass {
+  const v = (raw || '').trim().toLowerCase();
+  if (v === 'first') return 'first';
+  if (v === 'business') return 'business';
+  if (v === 'premium' || v === 'premium_economy' || v === 'premium economy') return 'premium';
+  if (v === 'economy') return 'economy';
+  return fallback;
+}
+
+export function buildPoohTraxLog(
+  route: Route | null,
+  vaultObservations: MarketObservation[] = []
+): TraxLogRow[] {
+  if (!route) return [];
+  const rows: TraxLogRow[] = [];
+  const isSeed = isSeedRoute(route);
+
+  // 1. Real G-Agent & 3-API pulls from Scrooge Grotto matched to this POOH
+  const matchedObs = isSeed
+    ? []
+    : vaultObservations.filter((obs) => {
+        if (route.poohtraxId && obs.poohtraxId) {
+          return obs.poohtraxId === route.poohtraxId;
+        }
+        if (route.agentRouteId && obs.agentRouteId) {
+          return obs.agentRouteId === route.agentRouteId;
+        }
+        return obs.routeId === route.id;
+      });
+
+  const hasVaultGAgentObs = matchedObs.some((o) => (o.provider || 'g_agent') === 'g_agent');
+  const hasVaultLiveApiObs = matchedObs.some((o) => o.provider && o.provider !== 'g_agent');
+
+  for (const obs of matchedObs) {
+    const { ms, label } = formatMilitaryTimestamp(obs.observedAt || obs.createdAt);
+    const prov = obs.provider || 'ignav';
+    const isAgent = prov === 'g_agent';
+    const { carriers, cheapestCarriers } = extractAllObservationCarriers(obs);
+    const bestFlight = [obs.carrierCode, obs.flightNumber].filter(Boolean).join(' ').trim();
+    const noteParts: string[] = [];
+    if (bestFlight) noteParts.push(`Best: ${bestFlight}`);
+    if (obs.priceLevel) noteParts.push(obs.priceLevel);
+    if (obs.googleFlightInsight) noteParts.push(obs.googleFlightInsight);
+    else if (obs.windowDateMatrix && obs.windowDateMatrix.length > 0) {
+      noteParts.push(`${obs.windowDateMatrix.length}-day window sweep`);
+    }
+
+    rows.push({
+      id: `obs_${obs.id}`,
+      timestampMs: ms,
+      timestampLabel: label,
+      sourceKind: obs.mode !== 'live' ? 'sandbox' : isAgent ? 'g_agent' : 'live_api',
+      sourceLabel:
+        obs.mode !== 'live'
+          ? '🧪 Sandbox'
+          : isAgent
+            ? '🤖 G-Agent'
+            : prov === 'serpapi'
+              ? '⚡ SerpApi'
+              : prov === 'scrappa'
+                ? '⚡ Scrappa'
+                : '⚡ Ignav',
+      carriers: carriers.length > 0 ? carriers : ['—'],
+      cheapestCarriers,
+      cabin: obs.cabin || route.cabin || 'economy',
+      fareLabel: `$${Math.round(obs.observedLowestFare)} ${obs.currency || route.currency}`,
+      depDateLabel: formatCalendarDate(obs.bestValueDate || obs.depDate),
+      notes: noteParts.join(' • ') || 'Market Hunny archived',
+    });
+  }
+
+  // 2. Manual TRAX, QA Sandbox, and any unarchived historyLog entries
+  if (Array.isArray(route.historyLog) && route.historyLog.length > 0) {
+    route.historyLog.forEach((entry, idx) => {
+      const trimmed = String(entry || '').trim();
+      if (!trimmed) return;
+
+      // Avoid double-counting G-Agent pulls when Scrooge Grotto already has them
+      if (hasVaultGAgentObs && trimmed.startsWith('🤖 G-Agent:')) return;
+      if (hasVaultLiveApiObs && /live pull/i.test(trimmed)) return;
+
+      // Structured v6 Manual TRAX format:
+      // ✍️ Manual TRAX | ISO | cabin | carrier | $fare | depDate | note
+      if (trimmed.startsWith('✍️ Manual TRAX |')) {
+        const parts = trimmed.split(' | ');
+        const iso = parts[1] || '';
+        const cabin = parseCabinToken(parts[2], route.cabin || 'economy');
+        const carrierRaw = (parts[3] || '').trim();
+        const fareRaw = (parts[4] || '').trim();
+        const depDate = (parts[5] || '').trim() || route.depDate || '—';
+        const noteRaw = parts.slice(6).join(' | ').trim();
+        const { ms, label } = formatMilitaryTimestamp(iso);
+        const code = extractTwoLetterCode(carrierRaw);
+
+        rows.push({
+          id: `manual_${idx}_${ms}`,
+          timestampMs: ms,
+          timestampLabel: label,
+          sourceKind: 'manual',
+          sourceLabel: '✍️ Manual TRAX',
+          carriers: code ? [code] : carrierRaw ? [carrierRaw.slice(0, 8)] : ['—'],
+          cheapestCarriers: code ? [code] : [],
+          cabin,
+          fareLabel: fareRaw
+            ? `${fareRaw.replace(/\.00$/, '')} ${route.currency}`
+            : '—',
+          depDateLabel: formatCalendarDate(depDate),
+          notes: [carrierRaw && carrierRaw !== code ? carrierRaw : '', noteRaw]
+            .filter(Boolean)
+            .join(' — ') || 'Manual base fare logged',
+        });
+        return;
+      }
+
+      // Legacy G-Agent summary fallback (only when vault has 0 G-Agent docs loaded)
+      if (trimmed.startsWith('🤖 G-Agent:')) {
+        const fareMatch = trimmed.match(/\$(\d+(?:\.\d+)?)\s*([A-Z]{3})?/);
+        const parenMatch = trimmed.match(/\(([^,)]+),\s*([^)]+)\)/);
+        const carrierRaw = parenMatch?.[1]?.trim() || '';
+        const depDate = parenMatch?.[2]?.trim() || route.depDate || '—';
+        const code = extractTwoLetterCode(carrierRaw);
+
+        rows.push({
+          id: `legacy_ga_${idx}`,
+          timestampMs: idx === 0 ? Date.now() - 1000 : Date.now() - (idx + 1) * 86400000,
+          timestampLabel: depDate,
+          sourceKind: 'g_agent',
+          sourceLabel: '🤖 G-Agent',
+          carriers: code ? [code] : ['—'],
+          cheapestCarriers: code ? [code] : [],
+          cabin: route.cabin || 'economy',
+          fareLabel: fareMatch ? `$${Math.round(Number(fareMatch[1]))} ${fareMatch[2] || route.currency}` : '—',
+          depDateLabel: formatCalendarDate(depDate),
+          notes: carrierRaw ? `Best: ${carrierRaw}` : trimmed,
+        });
+        return;
+      }
+
+      // Legacy Manual TRAX / Manual Spot / Live Pull / QA Sandbox string parser
+      // e.g. "03/17/26 : UA 1906 ($389.00 Manual TRAX [BUSINESS]) — flash deal"
+      const legacyMatch = trimmed.match(/^(\d{2}\/\d{2}\/\d{2})\s*:\s*([^(]+?)\s*\(\$([\d.]+)\s+([^)]+)\)(?:\s*[—-]\s*(.*))?$/);
+      const isManual = /manual\s*(trax|spot|pooh)/i.test(trimmed);
+      const isSandboxEvent = isSeed || /genesis|fauxrecast|crash|spike|steady|dip/i.test(trimmed);
+
+      if (legacyMatch) {
+        const [, mmddyy, carrierPart, fareVal, tagPart, extraNote] = legacyMatch;
+        const [mm, dd, yy] = mmddyy.split('/').map(Number);
+        const parsedDate = new Date(2000 + yy, (mm || 1) - 1, dd || 1);
+        const ms = Number.isNaN(parsedDate.getTime()) ? 0 : parsedDate.getTime() - idx;
+        const dateLabel = Number.isNaN(parsedDate.getTime())
+          ? mmddyy
+          : parsedDate.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
+        const cabinBracket = tagPart.match(/\[([A-Z_]+)\]/i);
+        const cabin = parseCabinToken(cabinBracket?.[1], route.cabin || 'economy');
+        const code = extractTwoLetterCode(carrierPart);
+
+        rows.push({
+          id: `legacy_${idx}`,
+          timestampMs: ms,
+          timestampLabel: dateLabel,
+          sourceKind: isManual ? 'manual' : isSandboxEvent ? 'sandbox' : 'live_api',
+          sourceLabel: isManual
+            ? '✍️ Manual TRAX'
+            : isSandboxEvent
+              ? '🌱 QA Sandbox'
+              : '⚡ Live Hunny',
+          carriers: code ? [code] : carrierPart.trim() ? [carrierPart.trim().slice(0, 8)] : ['—'],
+          cheapestCarriers: code ? [code] : [],
+          cabin,
+          fareLabel: `$${Math.round(Number(fareVal))} ${route.currency}`,
+          depDateLabel: formatCalendarDate(route.depDate),
+          notes: [carrierPart.trim(), extraNote?.trim() || ''].filter(Boolean).join(' — '),
+        });
+        return;
+      }
+
+      // Catch-all fallback
+      const fallbackCode = extractTwoLetterCode(route.airlines?.[0]);
+      rows.push({
+        id: `raw_${idx}`,
+        timestampMs: Math.max(0, 1000 - idx),
+        timestampLabel: '—',
+        sourceKind: isManual ? 'manual' : isSandboxEvent ? 'sandbox' : 'system',
+        sourceLabel: isManual ? '✍️ Manual TRAX' : isSandboxEvent ? '🌱 QA Sandbox' : '📋 Log',
+        carriers: fallbackCode ? [fallbackCode] : ['—'],
+        cheapestCarriers: [],
+        cabin: route.cabin || 'economy',
+        fareLabel: '—',
+        depDateLabel: formatCalendarDate(route.depDate),
+        notes: trimmed,
+      });
+    });
+  }
+
+  return rows.sort((a, b) => b.timestampMs - a.timestampMs);
 }
 
 export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
@@ -56,8 +387,6 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
   activeCabin = 'economy',
   initialTab = 'audit',
   vaultObservations,
-  onRefreshVault,
-  onOpenArchiveReconcile,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<'audit' | 'vault'>(initialTab);
@@ -70,8 +399,12 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
   const [providerFilter, setProviderFilter] = useState<DataProvider | 'all'>('all');
   const [currencyFilter, setCurrencyFilter] = useState<CurrencyType>('USD');
   const [includeSandbox, setIncludeSandbox] = useState<boolean>(false);
-  const [xAxisMode, setXAxisMode] = useState<'date' | 'dday'>('date');
+  const [xAxisMode, setXAxisMode] = useState<'date' | 'dday'>('dday');
   const [hoveredPtIdx, setHoveredPtIdx] = useState<number | null>(null);
+  const [isVaultCabinOpen, setIsVaultCabinOpen] = useState(false);
+  const vaultCabinRef = useOutsideClick<HTMLDivElement>(isVaultCabinOpen, () =>
+    setIsVaultCabinOpen(false)
+  );
 
   const rawObservations = vaultObservations ?? fallbackObservations;
 
@@ -90,6 +423,9 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
         setCorridorFilter('all');
       }
       setCabinFilter('all');
+      setProviderFilter('all');
+      setXAxisMode('dday');
+      setIsVaultCabinOpen(false);
       setHoveredPtIdx(null);
 
       // Only query Firestore if parent didn't pass single-read vaultObservations
@@ -173,6 +509,41 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
     }).length;
   }, [rawObservations, corridorFilter, cabinFilter, providerFilter, includeSandbox]);
 
+  const availableVaultCabins = useMemo(() => {
+    const slice = filterVaultObservations(rawObservations, {
+      corridor: corridorFilter,
+      cabin: 'all',
+      provider: providerFilter,
+      currency: 'all',
+      includeSandbox,
+      dedupeCached: true,
+    });
+    const set = new Set<CabinClass>();
+    for (const o of slice) {
+      if (o.cabin) set.add(o.cabin);
+    }
+    return CABIN_ORDER.filter((c) => set.has(c));
+  }, [rawObservations, corridorFilter, providerFilter, includeSandbox]);
+
+  useEffect(() => {
+    if (cabinFilter !== 'all' && !availableVaultCabins.includes(cabinFilter)) {
+      setCabinFilter('all');
+    }
+  }, [cabinFilter, availableVaultCabins]);
+
+  const availableProviders = useMemo(() => {
+    const set = new Set<DataProvider>();
+    for (const o of rawObservations) {
+      set.add(o.provider || 'ignav');
+    }
+    return Array.from(set);
+  }, [rawObservations]);
+
+  const hasAnySandboxInVault = useMemo(
+    () => rawObservations.some((o) => o.mode !== 'live'),
+    [rawObservations]
+  );
+
   const kpis = useMemo(
     () => computeVaultSummaryKpis(filteredObservations, effectiveCurrency),
     [filteredObservations, effectiveCurrency]
@@ -181,8 +552,8 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
     () => computeTrendSeries(filteredObservations, xAxisMode),
     [filteredObservations, xAxisMode]
   );
-  const bucketDepth = useMemo(
-    () => computeBucketDepth(filteredObservations),
+  const repeatTrips = useMemo(
+    () => computeRepeatTripBreakdown(filteredObservations),
     [filteredObservations]
   );
   const carrierLeaders = useMemo(
@@ -237,67 +608,10 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
     return ns.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.xPct} ${toY(pt.nonstopMinFare!)}`).join(' ');
   }, [trendSeries, chartScale]);
 
-  const handleRefresh = async () => {
-    setIsLoadingVault(true);
-    try {
-      if (onRefreshVault) {
-        await onRefreshVault();
-      } else {
-        const obs = await getCloudMarketObservations(500);
-        setFallbackObservations(obs);
-      }
-    } finally {
-      setIsLoadingVault(false);
-    }
-  };
-
   if (!isOpen) return null;
 
-  // Parse history log entries into structured audit events (Tab 1)
-  const parsedItems: ParsedHistoryItem[] = [];
-  if (route && route.historyLog && route.historyLog.length > 0) {
-    route.historyLog.forEach((entry, idx) => {
-      const carrier = route.airlines && route.airlines[0] ? route.airlines[0] : 'All Carriers';
-      let eventType = 'Surveillance Check';
-      let changeStr = `${route.origin} ➔ ${route.dest}`;
-      let notes = entry;
-      const dateStr = new Date(Date.now() - idx * 86400000).toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-      });
-
-      if (entry.toLowerCase().includes('flight #') || entry.includes('➔')) {
-        eventType = 'Flight # Renumbered';
-        changeStr = entry;
-        notes = 'Carrier updated operating flight number or equipment schedule';
-      } else if (entry.toLowerCase().includes('codeshare')) {
-        eventType = 'Codeshare Update';
-        changeStr = entry;
-        notes = 'Partner alliance codeshare attached or modified';
-      } else if (entry.toLowerCase().includes('reroute') || entry.toLowerCase().includes('divert')) {
-        eventType = 'Reroute Event';
-        changeStr = entry;
-        notes = 'Schedule or route adjustment detected';
-      } else if (
-        entry.toLowerCase().includes('live pull') ||
-        entry.toLowerCase().includes('fixture pull') ||
-        entry.toLowerCase().includes('spot')
-      ) {
-        eventType = '📌 Market Spot Recorded';
-        changeStr = entry;
-        notes = 'Verified ground truth fare recorded to system ledger';
-      }
-
-      parsedItems.push({
-        id: `audit_${idx}`,
-        dateStr,
-        carrier,
-        eventType,
-        changeStr,
-        notes,
-      });
-    });
-  }
+  const isSeed = isSeedRoute(route);
+  const traxRows = buildPoohTraxLog(route, rawObservations);
 
   const ledgerDesc = [...filteredObservations].reverse();
   const hoveredPt = hoveredPtIdx !== null ? trendSeries[hoveredPtIdx] : null;
@@ -306,30 +620,90 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
     <div className="modal-overlay active" id="modal-flight-history" onClick={onClose}>
       <div
         className="modal-content"
-        style={{ maxWidth: '920px', width: '95vw' }}
+        style={{ maxWidth: '960px', width: '95vw' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-header" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '18px' }}>{activeTab === 'vault' ? '🪙' : '📋'}</span>
-            <span style={{ fontWeight: 'bold', fontSize: '14px', letterSpacing: '0.3px' }}>
-              {activeTab === 'vault'
-                ? 'SCROOGE GROTTO • ANALYTICS VAULT'
-                : 'FLIGHT # & CODESHARE AUDIT LOG'}
-            </span>
+        <div className="modal-header" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', flex: 1, minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '18px' }}>{activeTab === 'vault' ? '🪙' : '🦆'}</span>
+              <span style={{ fontWeight: 800, fontSize: '15px', letterSpacing: '0.3px' }}>
+                {activeTab === 'vault' ? 'McDUCKALYTICS' : 'DuckPOOHnomics'}
+              </span>
+            </div>
+
+            {activeTab === 'audit' && route && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {isSeed ? (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      fontSize: '12.5px',
+                      fontWeight: 800,
+                      lineHeight: 1.2,
+                      padding: '3px 8px',
+                      borderRadius: '7px',
+                      background: 'rgba(139, 92, 246, 0.14)',
+                      color: 'var(--accent)',
+                      border: '1px solid rgba(139, 92, 246, 0.35)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    🌱 QA Sandbox
+                  </span>
+                ) : route.poohtraxId ? (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      fontSize: '12.5px',
+                      fontWeight: 800,
+                      lineHeight: 1.2,
+                      padding: '3px 8px',
+                      borderRadius: '7px',
+                      background: 'rgba(16, 185, 129, 0.14)',
+                      color: 'var(--success)',
+                      border: '1px solid rgba(16, 185, 129, 0.3)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    🐻 {route.poohtraxId}
+                  </span>
+                ) : (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      fontSize: '12.5px',
+                      fontWeight: 800,
+                      lineHeight: 1.2,
+                      padding: '3px 8px',
+                      borderRadius: '7px',
+                      background: 'var(--bg-input)',
+                      color: 'var(--text-muted)',
+                      border: '1px solid var(--border)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    🐻 POOH
+                  </span>
+                )}
+                <strong style={{ fontSize: '13.5px', color: 'var(--text-main)' }}>
+                  {route.tag || 'Itinerary'}
+                </strong>
+                <span className="passport-meta-pill" style={{ padding: '3px 8px' }}>
+                  🛫 {route.origin} {route.tripType === 'one-way' ? '➔' : '⇄'} {route.dest}
+                </span>
+              </div>
+            )}
           </div>
 
           <button
-            className="secondary-btn"
-            style={{
-              width: '32px',
-              height: '32px',
-              padding: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
+            type="button"
+            className="secondary-btn btn-icon"
             onClick={onClose}
+            title="Close (Esc)"
           >
             ✕
           </button>
@@ -354,9 +728,28 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                 type="button"
                 className={activeTab === 'audit' ? 'primary-btn' : 'secondary-btn'}
                 onClick={() => setActiveTab('audit')}
-                style={{ padding: '6px 12px', fontSize: '11.5px', fontWeight: 'bold' }}
+                style={{
+                  padding: '6px 12px',
+                  fontSize: '11.5px',
+                  fontWeight: 'bold',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
               >
-                📋 Itinerary Logs ({parsedItems.length})
+                <span>📋 TRAX HISTORY</span>
+                <span
+                  style={{
+                    background: activeTab === 'audit' ? 'rgba(0,0,0,0.25)' : 'var(--accent)',
+                    color: '#ffffff',
+                    padding: '1px 7px',
+                    borderRadius: '10px',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                  }}
+                >
+                  {traxRows.length}
+                </span>
               </button>
               <button
                 type="button"
@@ -372,14 +765,15 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                   gap: '6px',
                 }}
               >
-                <span>🪙 Scrooge Grotto Analytics</span>
+                <span>🪙 McDUCKALYTICS</span>
                 <span
                   style={{
                     background: activeTab === 'vault' ? 'rgba(0,0,0,0.25)' : 'var(--accent)',
                     color: '#ffffff',
-                    padding: '1px 6px',
+                    padding: '1px 7px',
                     borderRadius: '10px',
-                    fontSize: '9.5px',
+                    fontSize: '11px',
+                    fontWeight: 800,
                   }}
                 >
                   {rawObservations.length}
@@ -387,133 +781,163 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
               </button>
             </div>
 
-            {activeTab === 'vault' && (
+            {activeTab === 'vault' && rawObservations.length > 0 && (
               <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-                {onOpenArchiveReconcile && (
-                  <button
-                    type="button"
-                    className="secondary-btn"
-                    onClick={() => {
-                      onClose();
-                      onOpenArchiveReconcile();
-                    }}
-                    style={{ fontSize: '11px', padding: '5px 10px', fontWeight: 700 }}
-                    title="Run additive archive audit against Scrooge Grotto Google Sheet"
-                  >
-                    🔍 Reconcile Sheet
-                  </button>
-                )}
                 <button
                   type="button"
                   className="secondary-btn"
-                  onClick={handleRefresh}
-                  disabled={isLoadingVault}
-                  style={{ fontSize: '11px', padding: '5px 10px' }}
-                  title="Re-sync Scrooge Grotto from Firestore"
+                  id="btn-export-training-data"
+                  onClick={() => exportTrainingDataAsJSON(filteredObservations.length > 0 ? filteredObservations : rawObservations)}
+                  title="Download archived dataset as JSON"
+                  style={{
+                    fontSize: '11px',
+                    padding: '5px 10px',
+                    fontWeight: 'bold',
+                    color: 'var(--success)',
+                    borderColor: 'var(--success)',
+                  }}
                 >
-                  {isLoadingVault ? '⏳ Syncing...' : '🔄 Sync Vault'}
+                  📥 Export JSON
                 </button>
-                {rawObservations.length > 0 && (
-                  <button
-                    type="button"
-                    className="secondary-btn"
-                    id="btn-export-training-data"
-                    onClick={() => exportTrainingDataAsJSON(filteredObservations.length > 0 ? filteredObservations : rawObservations)}
-                    title="Download archived dataset as JSON"
-                    style={{
-                      fontSize: '11px',
-                      padding: '5px 10px',
-                      fontWeight: 'bold',
-                      color: 'var(--success)',
-                      borderColor: 'var(--success)',
-                    }}
-                  >
-                    📥 Export JSON
-                  </button>
-                )}
               </div>
             )}
           </div>
 
           {/* ================================================================ */}
-          {/* TAB 1: ITINERARY HISTORY LOG                                     */}
+          {/* TAB 1: TRAX HISTORY (1 LINE PER PULL — G-AGENT + MANUAL TRAX)    */}
           {/* ================================================================ */}
           {activeTab === 'audit' && (
             <div>
-              {route && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    background: 'var(--bg-input)',
-                    padding: '10px 14px',
-                    borderRadius: 'var(--radius)',
-                    border: '1px solid var(--border)',
-                    marginBottom: '12px',
-                    fontSize: '12px',
-                    flexWrap: 'wrap',
-                    gap: '8px',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontWeight: 'bold', color: 'var(--text-main)', fontSize: '13px' }}>
-                      {route.tag || 'Itinerary'}
-                    </span>
-                    <span style={{ color: 'var(--accent)', fontWeight: 600 }}>
-                      ({route.origin} ➔ {route.dest})
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '10px', color: 'var(--text-muted)' }}>
-                    <span>🛫 Dep: {route.depDate || 'TBD'}</span>
-                    <span>👤 {route.pax} PAX</span>
-                  </div>
-                </div>
-              )}
-
-              {parsedItems.length === 0 ? (
+              {traxRows.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)', fontSize: '12px' }}>
-                  No flight number changes or surveillance events recorded yet.
+                  No G-Agent Hunnys or Manual TRAX logged for this POOH yet.
                 </div>
               ) : (
                 <div className="table-responsive" style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11.5px', textAlign: 'left' }}>
                     <thead>
-                      <tr style={{ background: 'var(--bg-input)', borderBottom: '1px solid var(--border)', color: 'var(--text-muted)', fontSize: '11px' }}>
-                        <th style={{ padding: '8px' }}>DATE</th>
-                        <th style={{ padding: '8px' }}>CARRIER</th>
-                        <th style={{ padding: '8px' }}>EVENT TYPE</th>
-                        <th style={{ padding: '8px' }}>CHANGE DETAILS</th>
-                        <th style={{ padding: '8px' }}>LOG NOTES</th>
+                      <tr style={{ background: 'var(--bg-input)', borderBottom: '1px solid var(--border)', color: 'var(--text-muted)', fontSize: '10.5px' }}>
+                        <th style={{ padding: '7px 8px', whiteSpace: 'nowrap' }}>DATE / TIME</th>
+                        <th style={{ padding: '7px 8px', whiteSpace: 'nowrap', textAlign: 'center' }}>SOURCE</th>
+                        <th style={{ padding: '7px 8px', whiteSpace: 'nowrap', textAlign: 'center' }}>AIRLINES</th>
+                        <th style={{ padding: '7px 8px', whiteSpace: 'nowrap', textAlign: 'center' }}>CABIN</th>
+                        <th style={{ padding: '7px 8px', whiteSpace: 'nowrap', textAlign: 'center' }}>BASE FARE</th>
+                        <th style={{ padding: '7px 8px', whiteSpace: 'nowrap', textAlign: 'center' }}>EARLIEST BEST DATE</th>
+                        <th style={{ padding: '7px 8px', whiteSpace: 'nowrap' }}>NOTES</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {parsedItems.map((item, index) => (
+                      {traxRows.map((row, index) => (
                         <tr
-                          key={item.id}
+                          key={row.id}
                           style={{
-                            borderBottom: index < parsedItems.length - 1 ? '1px solid var(--border)' : 'none',
+                            borderBottom: index < traxRows.length - 1 ? '1px solid var(--border)' : 'none',
                             background: index % 2 === 0 ? 'transparent' : 'var(--bg-hover)',
                           }}
                         >
-                          <td style={{ padding: '8px', whiteSpace: 'nowrap', fontWeight: 'bold' }}>{item.dateStr}</td>
-                          <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>
-                            <span
-                              style={{
-                                background: 'var(--bg-badge)',
-                                color: 'var(--text-badge)',
-                                padding: '2px 6px',
-                                borderRadius: '4px',
-                                fontWeight: 'bold',
-                                fontSize: '10px',
-                              }}
-                            >
-                              {item.carrier}
-                            </span>
+                          <td style={{ padding: '7px 8px', whiteSpace: 'nowrap', fontWeight: 700, color: 'var(--text-main)', fontSize: '11px' }}>
+                            {row.timestampLabel}
                           </td>
-                          <td style={{ padding: '8px', whiteSpace: 'nowrap', color: 'var(--accent)', fontWeight: 600 }}>{item.eventType}</td>
-                          <td style={{ padding: '8px', fontWeight: 'bold', color: 'var(--text-main)' }}>{item.changeStr}</td>
-                          <td style={{ padding: '8px', color: 'var(--text-muted)', fontSize: '11px' }}>{item.notes}</td>
+                          <td style={{ padding: '7px 8px', whiteSpace: 'nowrap', textAlign: 'center' }}>
+                            {row.sourceKind === 'g_agent' ? (
+                              <span
+                                className="g-agent-source-pill"
+                                style={{ fontSize: '10.5px', padding: '2px 7px', borderRadius: '6px' }}
+                              >
+                                {row.sourceLabel}
+                              </span>
+                            ) : row.sourceKind === 'manual' ? (
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  fontSize: '10.5px',
+                                  fontWeight: 800,
+                                  padding: '2px 7px',
+                                  borderRadius: '6px',
+                                  background: 'rgba(245, 158, 11, 0.16)',
+                                  color: 'var(--warning)',
+                                  border: '1px solid rgba(245, 158, 11, 0.38)',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {row.sourceLabel}
+                              </span>
+                            ) : row.sourceKind === 'sandbox' ? (
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  fontSize: '10.5px',
+                                  fontWeight: 800,
+                                  padding: '2px 7px',
+                                  borderRadius: '6px',
+                                  background: 'rgba(139, 92, 246, 0.14)',
+                                  color: 'var(--accent)',
+                                  border: '1px solid rgba(139, 92, 246, 0.35)',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {row.sourceLabel}
+                              </span>
+                            ) : (
+                              <span
+                                className="passport-meta-pill"
+                                style={{ fontSize: '10.5px', padding: '2px 7px', borderRadius: '6px' }}
+                              >
+                                {row.sourceLabel}
+                              </span>
+                            )}
+                          </td>
+                          <td style={{ padding: '7px 8px', whiteSpace: 'nowrap', textAlign: 'center' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px', flexWrap: 'nowrap' }}>
+                              {row.carriers.map((code) => {
+                                const isCheapest = row.cheapestCarriers.includes(code);
+                                return (
+                                  <span
+                                    key={code}
+                                    title={
+                                      isCheapest
+                                        ? row.cheapestCarriers.length > 1
+                                          ? 'Cheapest fare in this Hunny (within $0.50)'
+                                          : 'Cheapest fare in this Hunny'
+                                        : undefined
+                                    }
+                                    style={{
+                                      background: isCheapest
+                                        ? 'rgba(16, 185, 129, 0.16)'
+                                        : 'var(--bg-badge)',
+                                      color: isCheapest ? 'var(--success)' : 'var(--text-badge)',
+                                      border: isCheapest
+                                        ? '1px solid rgba(16, 185, 129, 0.42)'
+                                        : '1px solid transparent',
+                                      padding: '1px 5px',
+                                      borderRadius: '4px',
+                                      fontWeight: 800,
+                                      fontSize: '10px',
+                                      letterSpacing: '0.3px',
+                                    }}
+                                  >
+                                    {code}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          </td>
+                          <td style={{ padding: '7px 8px', whiteSpace: 'nowrap', textAlign: 'center', color: 'var(--text-main)', fontWeight: 600 }}>
+                            {formatCabinDisplay(row.cabin)}
+                          </td>
+                          <td style={{ padding: '7px 8px', whiteSpace: 'nowrap', textAlign: 'center', fontWeight: 800, color: 'var(--success)' }}>
+                            {row.fareLabel}
+                          </td>
+                          <td style={{ padding: '7px 8px', whiteSpace: 'nowrap', textAlign: 'center', color: 'var(--text-muted)', fontWeight: 600 }}>
+                            {row.depDateLabel}
+                          </td>
+                          <td style={{ padding: '5px 8px', maxWidth: '260px' }}>
+                            <div className="trax-notes-scroll" title={row.notes}>
+                              {row.notes}
+                            </div>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -524,7 +948,7 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
           )}
 
           {/* ================================================================ */}
-          {/* TAB 2: OPTION A — SCROOGE GROTTO 4-MODULE ANALYTICS VAULT        */}
+          {/* TAB 2: McDUCKALYTICS — SCROOGE GROTTO REPEAT-ROUTE VAULT         */}
           {/* ================================================================ */}
           {activeTab === 'vault' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -543,7 +967,7 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                 }}
               >
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-                  {/* Corridor Selector (supports Active, All, and Archived/Untracked past trips!) */}
+                  {/* Corridor Selector (pools all Active + Scrooged repeat trips on the same route!) */}
                   <select
                     id="select-vault-corridor"
                     value={corridorFilter}
@@ -563,44 +987,82 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                       return (
                         <option key={c.key} value={c.key}>
                           {isActive ? '⭐ ' : '✈️ '}
-                          {c.label} ({c.liveCount} live / {c.totalCount} total)
+                          {c.label} ({c.totalCount} Hunny{c.totalCount === 1 ? '' : 's'})
                         </option>
                       );
                     })}
                   </select>
 
-                  {/* Cabin Selector */}
-                  <select
-                    id="select-vault-cabin"
-                    value={cabinFilter}
-                    onChange={(e) => setCabinFilter(e.target.value as CabinClass | 'all')}
-                    className="form-control"
-                    style={{ width: 'auto', minWidth: '120px', height: '30px', fontSize: '11.5px', padding: '0 8px' }}
+                  {/* Cabin Selector (Main-Page Custom Dropdown Design + Grayed/Disabled Cabins Without Grotto Data) */}
+                  <div
+                    ref={vaultCabinRef}
+                    className={`custom-select ${isVaultCabinOpen ? 'open' : ''}`}
+                    id="cs-vault-cabin"
+                    style={{ width: 'auto', minWidth: '155px' }}
                   >
-                    <option value="all">💺 All Cabins</option>
-                    {(Object.keys(CABIN_LABELS) as CabinClass[]).map((c) => (
-                      <option key={c} value={c}>
-                        {CABIN_LABELS[c]}
-                      </option>
-                    ))}
-                  </select>
+                    <div
+                      className="custom-select-trigger custom-select-trigger-centered"
+                      style={{ height: '30px', fontSize: '11.5px', padding: '0 8px' }}
+                      onClick={() => setIsVaultCabinOpen(!isVaultCabinOpen)}
+                    >
+                      <span className="c-text">
+                        {cabinFilter === 'all' ? '✈️ All Cabins' : formatCabinDisplay(cabinFilter)}
+                      </span>
+                      <span className="c-arrow">▼</span>
+                    </div>
+                    {isVaultCabinOpen && (
+                      <div className="custom-select-options" style={{ display: 'block', zIndex: 120, minWidth: '180px' }}>
+                        <div
+                          className={`custom-option ${cabinFilter === 'all' ? 'selected' : ''}`}
+                          onClick={() => {
+                            setCabinFilter('all');
+                            setIsVaultCabinOpen(false);
+                          }}
+                          style={{ fontSize: '11.5px', padding: '6px 10px', textAlign: 'left' }}
+                        >
+                          ✈️ All Cabins
+                        </div>
+                        {CABIN_ORDER.map((c) => {
+                          const isAvailable = availableVaultCabins.includes(c);
+                          return (
+                            <div
+                              key={c}
+                              className={`custom-option ${cabinFilter === c ? 'selected' : ''} ${!isAvailable ? 'unavailable' : ''}`}
+                              aria-disabled={!isAvailable}
+                              title={!isAvailable ? getUnavailableCabinTooltip(c) : undefined}
+                              onClick={() => {
+                                if (!isAvailable) return;
+                                setCabinFilter(c);
+                                setIsVaultCabinOpen(false);
+                              }}
+                              style={{ fontSize: '11.5px', padding: '6px 10px', textAlign: 'left' }}
+                            >
+                              {formatCabinDisplay(c)}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
 
-                  {/* v6 Provider Filter */}
-                  <select
-                    id="select-vault-provider"
-                    value={providerFilter}
-                    onChange={(e) => setProviderFilter(e.target.value as DataProvider | 'all')}
-                    className="form-control"
-                    style={{ width: 'auto', minWidth: '125px', height: '30px', fontSize: '11.5px', padding: '0 8px' }}
-                  >
-                    <option value="all">🔌 All Sources</option>
-                    <option value="g_agent">🤖 G-Agent</option>
-                    <option value="serpapi">🔎 SerpApi</option>
-                    <option value="scrappa">🕷️ Scrappa</option>
-                    <option value="ignav">⚡ Ignav</option>
-                  </select>
+                  {/* v6 Provider Filter (Auto-hidden when vault is pure single-provider like G-Agent) */}
+                  {availableProviders.length > 1 && (
+                    <select
+                      id="select-vault-provider"
+                      value={providerFilter}
+                      onChange={(e) => setProviderFilter(e.target.value as DataProvider | 'all')}
+                      className="form-control"
+                      style={{ width: 'auto', minWidth: '125px', height: '30px', fontSize: '11.5px', padding: '0 8px' }}
+                    >
+                      <option value="all">🔌 All Sources</option>
+                      <option value="g_agent">🤖 G-Agent</option>
+                      <option value="serpapi">🔎 SerpApi</option>
+                      <option value="scrappa">🕷️ Scrappa</option>
+                      <option value="ignav">⚡ Ignav</option>
+                    </select>
+                  )}
 
-                  {/* Proposal 2: Currency Selector (Shown whenever mixed USD & CAD exist so averages never blend!) */}
+                  {/* Currency Selector (Shown whenever mixed USD & CAD exist so averages never blend!) */}
                   {availableCurrencies.length > 1 && (
                     <div
                       style={{
@@ -611,7 +1073,7 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                         padding: '2px',
                         gap: '2px',
                       }}
-                      title="Proposal #2: USD and CAD are strictly separated so averages are never blended"
+                      title="USD and CAD are strictly separated so averages are never blended"
                     >
                       {availableCurrencies.map((curr) => (
                         <button
@@ -637,28 +1099,30 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                   )}
                 </div>
 
-                {/* Live Only / Include Sandbox Toggle */}
-                <button
-                  type="button"
-                  id="btn-vault-toggle-sandbox"
-                  className="secondary-btn"
-                  onClick={() => setIncludeSandbox(!includeSandbox)}
-                  style={{
-                    height: '28px',
-                    padding: '0 10px',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    borderColor: includeSandbox ? 'var(--warning)' : 'var(--success)',
-                    color: includeSandbox ? 'var(--warning)' : 'var(--success)',
-                  }}
-                >
-                  {includeSandbox ? '🧪 Including Sandbox' : '⚡ Live Pulls Only'}
-                </button>
+                {/* Live Only / Include Sandbox Toggle (Auto-hidden when 0 sandbox pulls exist in vault) */}
+                {hasAnySandboxInVault && (
+                  <button
+                    type="button"
+                    id="btn-vault-toggle-sandbox"
+                    className="secondary-btn"
+                    onClick={() => setIncludeSandbox(!includeSandbox)}
+                    style={{
+                      height: '28px',
+                      padding: '0 10px',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      borderColor: includeSandbox ? 'var(--warning)' : 'var(--success)',
+                      color: includeSandbox ? 'var(--warning)' : 'var(--success)',
+                    }}
+                  >
+                    {includeSandbox ? '🧪 Including Sandbox' : '⚡ Live Hunnys Only'}
+                  </button>
+                )}
               </div>
 
               {isLoadingVault ? (
                 <div style={{ textAlign: 'center', padding: '36px', color: 'var(--text-muted)', fontSize: '12.5px' }}>
-                  ⏳ Hydrating Scrooge Grotto analytics...
+                  ⏳ Diving into McDUCKALYTICS...
                 </div>
               ) : filteredObservations.length === 0 ? (
                 <div
@@ -673,13 +1137,13 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                   <div style={{ fontSize: '28px', marginBottom: '8px' }}>🪙</div>
                   <div style={{ fontWeight: 800, color: 'var(--text-main)', marginBottom: '6px', fontSize: '14px' }}>
                     {rawObservations.length === 0
-                      ? 'Scrooge Grotto Is Ready for Your First Pull'
-                      : `No ${includeSandbox ? '' : 'Live '}Pulls Match This Filter`}
+                      ? 'McDUCKALYTICS Is Ready for Your First Hunny'
+                      : `No ${includeSandbox ? '' : 'Live '}Hunnys Match This Filter`}
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', maxWidth: '430px', margin: '0 auto 12px' }}>
                     {!includeSandbox && sandboxCountInScope > 0
-                      ? `You have ${sandboxCountInScope} Sandbox fixture pull${sandboxCountInScope === 1 ? '' : 's'} archived. Analytics default to Live Only so fixture tests never skew real pricing.`
-                      : 'Click "⚡ Pull Live Fare" on any tracked trip to archive full-market Top-5 offers into Scrooge Grotto.'}
+                      ? `You have ${sandboxCountInScope} Sandbox fixture Hunny${sandboxCountInScope === 1 ? '' : 's'} archived. McDUCKALYTICS defaults to Live Only so fixture tests never skew real pricing.`
+                      : 'Sync your G-Agent POOHTRAX or Scrooge Grotto Sheet to start stacking longitudinal repeat-route data.'}
                   </div>
                   {!includeSandbox && sandboxCountInScope > 0 && (
                     <button
@@ -688,7 +1152,7 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                       onClick={() => setIncludeSandbox(true)}
                       style={{ borderColor: 'var(--warning)', color: 'var(--warning)', fontWeight: 700, fontSize: '11.5px', padding: '6px 14px' }}
                     >
-                      🧪 Include {sandboxCountInScope} Sandbox Pull{sandboxCountInScope === 1 ? '' : 's'}
+                      🧪 Include {sandboxCountInScope} Sandbox Hunny{sandboxCountInScope === 1 ? '' : 's'}
                     </button>
                   )}
                 </div>
@@ -717,7 +1181,7 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                         ${kpis.lowestSeen?.toFixed(0)}
                       </div>
                       <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                        Across {kpis.sampleCount} pull{kpis.sampleCount === 1 ? '' : 's'} ({kpis.totalOffersAnalyzed} offers)
+                        Across {kpis.sampleCount} Hunny{kpis.sampleCount === 1 ? '' : 's'} ({kpis.totalOffersAnalyzed} offers)
                       </div>
                     </div>
 
@@ -771,30 +1235,50 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                       </div>
                     </div>
 
-                    {/* MODULE 4: BRUNOPHESY ACCURACY SCORECARD */}
-                    <div
-                      style={{
-                        background: 'var(--bg-input)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 'var(--radius)',
-                        padding: '10px 12px',
-                      }}
-                    >
-                      <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
-                        🔮 Brunophesy Accuracy
+                    {/* 4TH KPI CARD: BRUNOPHESY ACCURACY (WHEN POPULATED) OR REPEAT TRIPS COUNT */}
+                    {oracleAccuracy ? (
+                      <div
+                        style={{
+                          background: 'var(--bg-input)',
+                          border: '1px solid var(--border)',
+                          borderRadius: 'var(--radius)',
+                          padding: '10px 12px',
+                        }}
+                      >
+                        <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
+                          🔮 Brunophesy Accuracy
+                        </div>
+                        <div style={{ fontSize: '20px', fontWeight: 900, color: 'var(--warning)', marginTop: '2px' }}>
+                          ±${oracleAccuracy.mae}
+                        </div>
+                        <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                          {oracleAccuracy.biasLabel} ({oracleAccuracy.within10PctRate}% ≤10%)
+                        </div>
                       </div>
-                      <div style={{ fontSize: '20px', fontWeight: 900, color: 'var(--warning)', marginTop: '2px' }}>
-                        {oracleAccuracy ? `±$${oracleAccuracy.mae}` : '—'}
+                    ) : (
+                      <div
+                        style={{
+                          background: 'var(--bg-input)',
+                          border: '1px solid var(--border)',
+                          borderRadius: 'var(--radius)',
+                          padding: '10px 12px',
+                        }}
+                      >
+                        <div style={{ fontSize: '10px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 700 }}>
+                          🔁 Tracked Trips
+                        </div>
+                        <div style={{ fontSize: '20px', fontWeight: 900, color: 'var(--warning)', marginTop: '2px' }}>
+                          {repeatTrips.length} POOH{repeatTrips.length === 1 ? '' : 's'}
+                        </div>
+                        <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                          {repeatTrips.filter((t) => t.status === 'active').length} active •{' '}
+                          {repeatTrips.filter((t) => t.status === 'scrooged').length} scrooged
+                        </div>
                       </div>
-                      <div style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                        {oracleAccuracy
-                          ? `${oracleAccuracy.biasLabel} (${oracleAccuracy.within10PctRate}% ≤10%)`
-                          : 'Needs predicted baseline'}
-                      </div>
-                    </div>
+                    )}
                   </div>
 
-                  {/* MODULE 1: OBSERVED TRENDLINE + NONSTOP PREMIUM */}
+                  {/* MODULE 1: CORRIDOR BOOKING CURVE (DEFAULTS TO BY D-DAY FOR REPEAT TRIPS) */}
                   <div
                     style={{
                       background: 'var(--bg-input)',
@@ -814,7 +1298,7 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                       }}
                     >
                       <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-main)' }}>
-                        📈 Observed Price Trendline & Nonstop Spread ({effectiveCurrency})
+                        📈 Corridor Booking Curve & Nonstop Spread ({effectiveCurrency})
                       </div>
                       <div
                         style={{
@@ -826,23 +1310,6 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                           gap: '2px',
                         }}
                       >
-                        <button
-                          type="button"
-                          onClick={() => setXAxisMode('date')}
-                          style={{
-                            border: 'none',
-                            borderRadius: 'calc(var(--radius) - 2px)',
-                            padding: '3px 8px',
-                            fontSize: '10px',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            background: xAxisMode === 'date' ? 'var(--accent)' : 'transparent',
-                            color: xAxisMode === 'date' ? 'var(--text-inverse)' : 'var(--text-muted)',
-                            fontFamily: 'var(--font-main)',
-                          }}
-                        >
-                          By Date
-                        </button>
                         <button
                           type="button"
                           onClick={() => setXAxisMode('dday')}
@@ -860,12 +1327,29 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                         >
                           By D-Day
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setXAxisMode('date')}
+                          style={{
+                            border: 'none',
+                            borderRadius: 'calc(var(--radius) - 2px)',
+                            padding: '3px 8px',
+                            fontSize: '10px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            background: xAxisMode === 'date' ? 'var(--accent)' : 'transparent',
+                            color: xAxisMode === 'date' ? 'var(--text-inverse)' : 'var(--text-muted)',
+                            fontFamily: 'var(--font-main)',
+                          }}
+                        >
+                          By Date
+                        </button>
                       </div>
                     </div>
 
                     {trendSeries.length < 2 ? (
                       <div style={{ textAlign: 'center', padding: '18px', fontSize: '11.5px', color: 'var(--text-muted)' }}>
-                        1 pull recorded (${trendSeries[0]?.minFare.toFixed(2)} on {trendSeries[0]?.fullTimestampLabel}). Add 1 more pull to trace a multi-point trendline.
+                        1 Hunny recorded (${trendSeries[0]?.minFare.toFixed(2)} on {trendSeries[0]?.fullTimestampLabel}). Add 1 more Hunny to trace a multi-point trendline.
                       </div>
                     ) : (
                       <>
@@ -1064,7 +1548,7 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                     )}
                   </div>
 
-                  {/* 2-COLUMN DEEP DIVE: MODULE 2 (BUCKET DEPTH) & MODULE 3 (CARRIER LEADERBOARD) */}
+                  {/* 2-COLUMN DEEP DIVE: MODULE 2 (REPEAT TRIPS BREAKDOWN) & MODULE 3 (CARRIER LEADERBOARD) */}
                   <div
                     style={{
                       display: 'grid',
@@ -1072,13 +1556,11 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                       gap: '12px',
                     }}
                   >
-                    {/* MODULE 2: FARE BUCKET DEPTH ("LAST-SEAT FLASH DEAL" DETECTOR) */}
+                    {/* MODULE 2: REPEAT TRIPS (POOH-BY-POOH) COMPARISON */}
                     <div
                       style={{
                         background: 'var(--bg-input)',
-                        border: bucketDepth?.isThinBucket
-                          ? '1px solid var(--warning)'
-                          : '1px solid var(--border)',
+                        border: '1px solid var(--border)',
                         borderRadius: 'var(--radius)',
                         padding: '12px',
                         display: 'flex',
@@ -1088,108 +1570,114 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
                         <div style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-main)' }}>
-                          🪣 Fare Bucket Depth (Latest Top 5)
+                          🔁 Repeat Trips Breakdown
                         </div>
-                        {bucketDepth?.isThinBucket && (
-                          <span
-                            style={{
-                              background: 'var(--warning)',
-                              color: '#18181b',
-                              padding: '2px 7px',
-                              borderRadius: '10px',
-                              fontSize: '9.5px',
-                              fontWeight: 900,
-                            }}
-                          >
-                            🔥 LAST-SEAT FLASH DEAL
-                          </span>
-                        )}
+                        <span
+                          className="passport-meta-pill"
+                          style={{ fontSize: '10px', padding: '2px 7px' }}
+                        >
+                          {repeatTrips.length} Trip{repeatTrips.length === 1 ? '' : 's'}
+                        </span>
                       </div>
 
-                      {bucketDepth && bucketDepth.topOffers.length > 0 ? (
+                      {repeatTrips.length === 0 ? (
+                        <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', padding: '14px 0' }}>
+                          No trips recorded in this corridor slice yet.
+                        </div>
+                      ) : (
                         <>
-                          {bucketDepth.gapDollars !== null && (
-                            <div
-                              style={{
-                                fontSize: '11px',
-                                padding: '6px 8px',
-                                borderRadius: 'var(--radius)',
-                                background: bucketDepth.isThinBucket
-                                  ? 'rgba(245, 158, 11, 0.14)'
-                                  : 'var(--bg-surface)',
-                                border: '1px solid var(--border)',
-                                color: bucketDepth.isThinBucket ? 'var(--warning)' : 'var(--text-muted)',
-                              }}
-                            >
-                              {bucketDepth.isThinBucket
-                                ? `⚡ #1 undercuts #2 by $${bucketDepth.gapDollars.toFixed(0)} (${bucketDepth.gapPct}%) — thin fare bucket, likely 1-2 seats left!`
-                                : `Healthy inventory depth: #2 sits only +$${bucketDepth.gapDollars.toFixed(0)} (+${bucketDepth.gapPct}%) above #1.`}
+                          <div className="table-responsive">
+                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', textAlign: 'left' }}>
+                              <thead>
+                                <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-muted)', fontSize: '10px' }}>
+                                  <th style={{ padding: '4px 6px' }}>POOH / TRIP</th>
+                                  <th style={{ padding: '4px 6px' }}>HUNNYS</th>
+                                  <th style={{ padding: '4px 6px' }}>LOW / MED</th>
+                                  <th style={{ padding: '4px 6px' }}>BEST</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {(() => {
+                                  const allTimeLowest = Math.min(...repeatTrips.map((t) => t.lowestFare));
+                                  return repeatTrips.map((trip, idx) => {
+                                    const isBestEver = repeatTrips.length > 1 && trip.lowestFare === allTimeLowest;
+                                    return (
+                                      <tr
+                                        key={trip.key}
+                                        style={{
+                                          borderBottom:
+                                            idx < repeatTrips.length - 1 ? '1px solid var(--border)' : 'none',
+                                        }}
+                                      >
+                                        <td style={{ padding: '6px' }}>
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                                            {trip.poohtraxId && (
+                                              <span
+                                                style={{
+                                                  fontSize: '9.5px',
+                                                  fontWeight: 800,
+                                                  padding: '1px 5px',
+                                                  borderRadius: '4px',
+                                                  background:
+                                                    trip.status === 'scrooged'
+                                                      ? 'rgba(245, 158, 11, 0.16)'
+                                                      : 'rgba(16, 185, 129, 0.14)',
+                                                  color:
+                                                    trip.status === 'scrooged'
+                                                      ? 'var(--warning)'
+                                                      : 'var(--success)',
+                                                  whiteSpace: 'nowrap',
+                                                }}
+                                              >
+                                                {trip.status === 'scrooged' ? '🪙' : '🐻'} {trip.poohtraxId}
+                                              </span>
+                                            )}
+                                            <span
+                                              style={{
+                                                fontWeight: 700,
+                                                color: 'var(--text-main)',
+                                                maxWidth: '140px',
+                                                overflow: 'hidden',
+                                                textOverflow: 'ellipsis',
+                                                whiteSpace: 'nowrap',
+                                              }}
+                                              title={trip.tripName}
+                                            >
+                                              {trip.tripName}
+                                            </span>
+                                          </div>
+                                          <div style={{ fontSize: '9.5px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                                            📅 {trip.travelWindow} • {trip.status === 'scrooged' ? 'Scrooged' : 'Active'}
+                                          </div>
+                                        </td>
+                                        <td style={{ padding: '6px', fontWeight: 700, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                          {trip.pullCount}
+                                        </td>
+                                        <td style={{ padding: '6px', whiteSpace: 'nowrap' }}>
+                                          <strong style={{ color: 'var(--success)' }}>
+                                            {isBestEver ? '💎 ' : ''}${Math.round(trip.lowestFare)}
+                                          </strong>
+                                          <span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>
+                                            {' '}
+                                            / ${Math.round(trip.medianFare)}
+                                          </span>
+                                        </td>
+                                        <td style={{ padding: '6px', whiteSpace: 'nowrap', fontWeight: 700, color: 'var(--text-main)' }}>
+                                          {trip.bestCarrier}
+                                        </td>
+                                      </tr>
+                                    );
+                                  });
+                                })()}
+                              </tbody>
+                            </table>
+                          </div>
+                          {repeatTrips.length === 1 && (
+                            <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                              1 trip tracked on this corridor so far—future repeat flights on this route stack here automatically!
                             </div>
                           )}
-
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                            {bucketDepth.topOffers.map((offer, i) => {
-                              const bestAmt = bucketDepth.topOffers[0].amount || 1;
-                              const maxAmt =
-                                bucketDepth.topOffers[bucketDepth.topOffers.length - 1].amount || bestAmt;
-                              const span = Math.max(1, maxAmt - bestAmt);
-                              const barPct =
-                                i === 0 ? 45 : Math.min(100, 45 + ((offer.amount - bestAmt) / span) * 55);
-                              const delta = Math.round(offer.amount - bestAmt);
-
-                              return (
-                                <div
-                                  key={`${offer.ignavId}_${i}`}
-                                  style={{
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: '3px',
-                                    fontSize: '11px',
-                                  }}
-                                >
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <span style={{ color: 'var(--text-main)', fontWeight: i === 0 ? 800 : 600 }}>
-                                      #{i + 1} {offer.carrierCode} {offer.flightNumber} •{' '}
-                                      <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>
-                                        {offer.stops === 0 ? 'Nonstop' : `${offer.stops} stop`} • {formatDuration(offer.durationMinutes)}
-                                      </span>
-                                    </span>
-                                    <span style={{ fontWeight: 800, color: i === 0 ? 'var(--success)' : 'var(--text-main)' }}>
-                                      ${offer.amount.toFixed(0)}{' '}
-                                      {i > 0 && (
-                                        <span style={{ fontSize: '10px', color: 'var(--text-muted)', fontWeight: 600 }}>
-                                          (+${delta})
-                                        </span>
-                                      )}
-                                    </span>
-                                  </div>
-                                  <div
-                                    style={{
-                                      height: '5px',
-                                      width: '100%',
-                                      background: 'var(--bg-surface)',
-                                      borderRadius: '3px',
-                                      overflow: 'hidden',
-                                    }}
-                                  >
-                                    <div
-                                      style={{
-                                        height: '100%',
-                                        width: `${barPct}%`,
-                                        background: i === 0 ? 'var(--success)' : 'var(--accent)',
-                                        opacity: i === 0 ? 1 : 0.65,
-                                      }}
-                                    />
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
                         </>
-                      ) : (
-                        <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', padding: '14px 0' }}>
-                          No multi-offer Top-5 depth recorded in this slice yet.
-                        </div>
                       )}
                     </div>
 
@@ -1270,169 +1758,178 @@ export const FlightHistoryModal: React.FC<FlightHistoryModalProps> = ({
                     </div>
                   </div>
 
-                  {/* RAW ARCHIVE LEDGER TABLE */}
-                  <div>
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        marginBottom: '6px',
-                        fontSize: '11px',
-                        color: 'var(--text-muted)',
-                      }}
-                    >
-                      <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>
-                        📜 Archived Pull Ledger ({ledgerDesc.length} deduplicated)
-                      </span>
-                      <span>
-                        Collection: <code>faretasmic / scrooge_grotto</code>
-                      </span>
-                    </div>
+                  {/* RAW ARCHIVE LEDGER TABLE (24h Military Timestamps + Cabin Vibe + Auto-Hidden Empty Columns) */}
+                  {(() => {
+                    const hasPredictedBaselines = ledgerDesc.some(
+                      (o) => typeof o.enginePredictedFare === 'number' && o.enginePredictedFare > 0
+                    );
+                    return (
+                      <div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            marginBottom: '6px',
+                            fontSize: '11px',
+                            color: 'var(--text-muted)',
+                          }}
+                        >
+                          <span style={{ fontWeight: 700, color: 'var(--text-main)' }}>
+                            📜 Archived Hunny Ledger ({ledgerDesc.length} deduplicated)
+                          </span>
+                          <span>
+                            Collection: <code>faretasmic / scrooge_grotto</code>
+                          </span>
+                        </div>
 
-                    <div className="table-responsive" style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', textAlign: 'left' }}>
-                        <thead>
-                          <tr style={{ background: 'var(--bg-input)', borderBottom: '1px solid var(--border)', color: 'var(--text-muted)' }}>
-                            <th style={{ padding: '6px 8px' }}>TIMESTAMP</th>
-                            <th style={{ padding: '6px 8px' }}>ROUTE / DEP</th>
-                            <th style={{ padding: '6px 8px' }}>FLIGHT</th>
-                            <th style={{ padding: '6px 8px' }}>CABIN</th>
-                            <th style={{ padding: '6px 8px' }}>MIN / MED</th>
-                            <th style={{ padding: '6px 8px' }}>PREDICTED</th>
-                            <th style={{ padding: '6px 8px' }}>DELTA (Δ)</th>
-                            <th style={{ padding: '6px 8px' }}>MODE</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {ledgerDesc.slice(0, 50).map((obs, idx) => {
-                            const isUnder = obs.predictionDelta < 0;
-                            return (
-                              <tr
-                                key={obs.id || idx}
-                                style={{
-                                  borderBottom: idx < Math.min(49, ledgerDesc.length - 1) ? '1px solid var(--border)' : 'none',
-                                  background: idx % 2 === 0 ? 'transparent' : 'var(--bg-hover)',
-                                }}
-                              >
-                                <td style={{ padding: '6px 8px', whiteSpace: 'nowrap', color: 'var(--text-muted)' }}>
-                                  {new Date(obs.observedAt || obs.createdAt).toLocaleDateString('en-US', {
-                                    month: 'short',
-                                    day: 'numeric',
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
-                                </td>
-                                <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                                    <strong>
-                                      {obs.origin} ➔ {obs.dest}
-                                    </strong>
-                                    {obs.poohtraxId && (
-                                      <span
-                                        style={{
-                                          fontSize: '9px',
-                                          fontWeight: 800,
-                                          fontFamily: 'monospace',
-                                          padding: '1px 4px',
-                                          borderRadius: '4px',
-                                          background: 'rgba(16, 185, 129, 0.14)',
-                                          color: 'var(--success)',
-                                        }}
-                                      >
-                                        {obs.poohtraxId}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div style={{ fontSize: '9.5px', color: 'var(--text-muted)' }}>
-                                    {obs.depDate} (D-{obs.daysToDeparture})
-                                  </div>
-                                </td>
-                                <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
-                                  <strong>
-                                    {obs.carrierCode} {obs.flightNumber}
-                                  </strong>
-                                  <div style={{ fontSize: '9.5px', color: 'var(--text-muted)' }}>
-                                    {obs.marketStats?.offerCount || obs.topOffers?.length || 1} offers
-                                  </div>
-                                </td>
-                                <td style={{ padding: '6px 8px', textTransform: 'capitalize' }}>{obs.cabin}</td>
-                                <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
-                                  <strong style={{ color: 'var(--text-main)' }}>
-                                    ${obs.observedLowestFare.toFixed(0)}
-                                  </strong>
-                                  {obs.marketStats?.medianFare ? (
-                                    <span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>
-                                      {' '}
-                                      / ${Math.round(obs.marketStats.medianFare)}
-                                    </span>
-                                  ) : null}
-                                </td>
-                                <td style={{ padding: '6px 8px', color: 'var(--text-muted)' }}>
-                                  ${obs.enginePredictedFare ? obs.enginePredictedFare.toFixed(0) : '—'}
-                                </td>
-                                <td
-                                  style={{
-                                    padding: '6px 8px',
-                                    fontWeight: 'bold',
-                                    color: isUnder ? 'var(--success)' : 'var(--warning)',
-                                    whiteSpace: 'nowrap',
-                                  }}
-                                >
-                                  {obs.predictionDelta !== undefined
-                                    ? `${obs.predictionDelta > 0 ? '+' : ''}$${obs.predictionDelta.toFixed(0)}`
-                                    : '—'}
-                                </td>
-                                <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
-                                  {(() => {
-                                    const prov = obs.provider || 'ignav';
-                                    const badgeLabel =
-                                      obs.mode !== 'live'
-                                        ? `🧪 ${prov.toUpperCase()}`
-                                        : prov === 'g_agent'
-                                          ? '🤖 G-AGENT'
-                                          : prov === 'serpapi'
-                                            ? '🔎 SERPAPI'
-                                            : prov === 'scrappa'
-                                              ? '🕷️ SCRAPPA'
-                                              : '⚡ IGNAV';
-                                    const badgeBg =
-                                      obs.mode !== 'live'
-                                        ? 'var(--bg-badge)'
-                                        : prov === 'g_agent'
-                                          ? 'var(--success)'
-                                          : prov === 'serpapi' || prov === 'scrappa'
-                                            ? 'var(--accent)'
-                                            : 'var(--warning)';
-                                    const badgeColor =
-                                      obs.mode !== 'live'
-                                        ? 'var(--text-badge)'
-                                        : prov === 'ignav'
-                                          ? '#18181b'
-                                          : '#ffffff';
-                                    return (
-                                      <span
-                                        style={{
-                                          fontSize: '9px',
-                                          padding: '2px 6px',
-                                          borderRadius: '8px',
-                                          fontWeight: 'bold',
-                                          background: badgeBg,
-                                          color: badgeColor,
-                                        }}
-                                      >
-                                        {badgeLabel}
-                                      </span>
-                                    );
-                                  })()}
-                                </td>
+                        <div className="table-responsive" style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '11px', textAlign: 'left' }}>
+                            <thead>
+                              <tr style={{ background: 'var(--bg-input)', borderBottom: '1px solid var(--border)', color: 'var(--text-muted)' }}>
+                                <th style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>TIMESTAMP</th>
+                                <th style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>ROUTE / DEP</th>
+                                <th style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>FLIGHT</th>
+                                <th style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>CABIN</th>
+                                <th style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>MIN / MED</th>
+                                {hasPredictedBaselines && (
+                                  <>
+                                    <th style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>PREDICTED</th>
+                                    <th style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>DELTA (Δ)</th>
+                                  </>
+                                )}
+                                <th style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>SOURCE</th>
                               </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
+                            </thead>
+                            <tbody>
+                              {ledgerDesc.slice(0, 50).map((obs, idx) => {
+                                const isUnder = obs.predictionDelta < 0;
+                                const prov = obs.provider || 'ignav';
+                                return (
+                                  <tr
+                                    key={obs.id || idx}
+                                    style={{
+                                      borderBottom: idx < Math.min(49, ledgerDesc.length - 1) ? '1px solid var(--border)' : 'none',
+                                      background: idx % 2 === 0 ? 'transparent' : 'var(--bg-hover)',
+                                    }}
+                                  >
+                                    <td style={{ padding: '6px 8px', whiteSpace: 'nowrap', color: 'var(--text-muted)', fontWeight: 600 }}>
+                                      {formatMilitaryTimestamp(obs.observedAt || obs.createdAt).label}
+                                    </td>
+                                    <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                        <strong>
+                                          {obs.origin} ➔ {obs.dest}
+                                        </strong>
+                                        {obs.poohtraxId && (
+                                          <span
+                                            style={{
+                                              fontSize: '9px',
+                                              fontWeight: 800,
+                                              fontFamily: 'monospace',
+                                              padding: '1px 4px',
+                                              borderRadius: '4px',
+                                              background: 'rgba(16, 185, 129, 0.14)',
+                                              color: 'var(--success)',
+                                            }}
+                                          >
+                                            {obs.poohtraxId}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div style={{ fontSize: '9.5px', color: 'var(--text-muted)' }}>
+                                        {obs.depDate} (D-{obs.daysToDeparture})
+                                      </div>
+                                    </td>
+                                    <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
+                                      <strong>
+                                        {obs.carrierCode} {obs.flightNumber}
+                                      </strong>
+                                      <div style={{ fontSize: '9.5px', color: 'var(--text-muted)' }}>
+                                        {obs.marketStats?.offerCount || obs.topOffers?.length || 1} offers
+                                      </div>
+                                    </td>
+                                    <td style={{ padding: '6px 8px', whiteSpace: 'nowrap', fontWeight: 600 }}>
+                                      {formatCabinDisplay(obs.cabin)}
+                                    </td>
+                                    <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
+                                      <strong style={{ color: 'var(--text-main)' }}>
+                                        ${obs.observedLowestFare.toFixed(0)}
+                                      </strong>
+                                      {obs.marketStats?.medianFare ? (
+                                        <span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>
+                                          {' '}
+                                          / ${Math.round(obs.marketStats.medianFare)}
+                                        </span>
+                                      ) : null}
+                                    </td>
+                                    {hasPredictedBaselines && (
+                                      <>
+                                        <td style={{ padding: '6px 8px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                          {obs.enginePredictedFare ? `$${obs.enginePredictedFare.toFixed(0)}` : '—'}
+                                        </td>
+                                        <td
+                                          style={{
+                                            padding: '6px 8px',
+                                            fontWeight: 'bold',
+                                            color: isUnder ? 'var(--success)' : 'var(--warning)',
+                                            whiteSpace: 'nowrap',
+                                          }}
+                                        >
+                                          {obs.enginePredictedFare && obs.predictionDelta !== undefined
+                                            ? `${obs.predictionDelta > 0 ? '+' : ''}$${obs.predictionDelta.toFixed(0)}`
+                                            : '—'}
+                                        </td>
+                                      </>
+                                    )}
+                                    <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>
+                                      {obs.mode === 'live' && prov === 'g_agent' ? (
+                                        <span
+                                          className="g-agent-source-pill"
+                                          style={{ fontSize: '9.5px', padding: '2px 6px', borderRadius: '6px' }}
+                                        >
+                                          🤖 G-Agent
+                                        </span>
+                                      ) : (
+                                        <span
+                                          style={{
+                                            fontSize: '9.5px',
+                                            padding: '2px 6px',
+                                            borderRadius: '6px',
+                                            fontWeight: 'bold',
+                                            background:
+                                              obs.mode !== 'live'
+                                                ? 'var(--bg-badge)'
+                                                : prov === 'serpapi' || prov === 'scrappa'
+                                                  ? 'var(--accent)'
+                                                  : 'var(--warning)',
+                                            color:
+                                              obs.mode !== 'live'
+                                                ? 'var(--text-badge)'
+                                                : prov === 'ignav'
+                                                  ? '#18181b'
+                                                  : '#ffffff',
+                                          }}
+                                        >
+                                          {obs.mode !== 'live'
+                                            ? `🧪 ${prov.toUpperCase()}`
+                                            : prov === 'serpapi'
+                                              ? '🔎 SERPAPI'
+                                              : prov === 'scrappa'
+                                                ? '🕷️ SCRAPPA'
+                                                : '⚡ IGNAV'}
+                                        </span>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </>
               )}
             </div>

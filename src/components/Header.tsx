@@ -11,6 +11,7 @@ interface HeaderProps {
   isShieldEnabled: boolean;
   lockThreshold: number;
   onOpenVault?: () => void;
+  onOpenFareLadders?: () => void;
   onOpenGAgentSync?: () => void;
   onOpenTheme: () => void;
   onOpenSettings: () => void;
@@ -20,6 +21,8 @@ interface HeaderProps {
   isDeveloperMode?: boolean;
   isActiveRouteSeed?: boolean;
   activeTripsCount?: number;
+  activePoohPullsCount?: number;
+  activePoohQuotesCount?: number;
   agentTripsCount?: number;
   apiTripsCount?: number;
   maxMonitors?: number;
@@ -27,7 +30,8 @@ interface HeaderProps {
   lastDbSync?: string;
   archiveCount?: number | null;
   scroogedTripsCount?: number;
-  vaultPoohCount?: number;
+  scroogedPullsCount?: number;
+  scroogedQuotesCount?: number;
   tronminalSynced?: boolean;
   onSyncCloud?: () => void;
   gAgentHealth?: GAgentHealthInfo;
@@ -43,6 +47,7 @@ export const Header: React.FC<HeaderProps> = ({
   isShieldEnabled,
   lockThreshold,
   onOpenVault,
+  onOpenFareLadders,
   onOpenGAgentSync,
   onOpenTheme,
   onOpenSettings,
@@ -52,6 +57,8 @@ export const Header: React.FC<HeaderProps> = ({
   isDeveloperMode = false,
   isActiveRouteSeed = false,
   activeTripsCount = 0,
+  activePoohPullsCount = 0,
+  activePoohQuotesCount = 0,
   agentTripsCount = 0,
   apiTripsCount = 0,
   maxMonitors = 10,
@@ -59,7 +66,8 @@ export const Header: React.FC<HeaderProps> = ({
   lastDbSync = 'Connecting...',
   archiveCount = null,
   scroogedTripsCount = 0,
-  vaultPoohCount = 0,
+  scroogedPullsCount = 0,
+  scroogedQuotesCount = 0,
   tronminalSynced = false,
   onSyncCloud,
   gAgentHealth,
@@ -102,6 +110,18 @@ export const Header: React.FC<HeaderProps> = ({
       gAgentHealth.pendingNewPulls > 0
   );
 
+  const hasTraxRatio = Boolean(
+    gAgentHealth &&
+      typeof gAgentHealth.sheetTraxCount === 'number' &&
+      gAgentHealth.sheetTraxCount > 0
+  );
+  const currentTrax = gAgentHealth?.currentTraxCount ?? 0;
+  const sheetTrax = gAgentHealth?.sheetTraxCount ?? 0;
+  const traxRatioText = hasTraxRatio
+    ? ` (${currentTrax.toLocaleString()}/${sheetTrax.toLocaleString()})`
+    : '';
+  const pendingTraxDelta = gAgentHealth?.pendingNewTrax ?? 0;
+
   let light1Icon = '🟡';
   let light1Label = 'G-Agent Checking...';
   let light1LabelColor = 'var(--warning)';
@@ -123,7 +143,12 @@ export const Header: React.FC<HeaderProps> = ({
       light1SubColor = 'var(--danger)';
     } else if (isGAgentUpdatesReady) {
       light1Icon = '🟠';
-      light1Label = `G-Agent +${gAgentHealth.pendingNewPulls} Trax / Sync Me!`;
+      light1Label =
+        pendingTraxDelta > 0
+          ? `G-Agent +${pendingTraxDelta.toLocaleString()} TRAX${traxRatioText}`
+          : `G-Agent ${gAgentHealth.pendingNewPulls} ${
+              gAgentHealth.pendingNewPulls === 1 ? 'Edit' : 'Edits'
+            }${traxRatioText}`;
       light1LabelColor = ORANGE_ALERT_COLOR;
       light1Sub = gAgentHealth.checkedAt
         ? formatStarCommandTimestamp(gAgentHealth.checkedAt)
@@ -155,9 +180,17 @@ export const Header: React.FC<HeaderProps> = ({
   const gAgentLine = hasGAgentLink && gAgentHealth
     ? `1. G-Agent: ${
         gAgentHealth.status === 'synced'
-          ? 'Synced'
+          ? `Synced${
+              hasTraxRatio
+                ? ` • ${currentTrax.toLocaleString()}/${sheetTrax.toLocaleString()} TRAX`
+                : ''
+            }`
           : isGAgentUpdatesReady
-            ? `+${gAgentHealth.pendingNewPulls} Trax Ready`
+            ? pendingTraxDelta > 0
+              ? `+${pendingTraxDelta.toLocaleString()} TRAX Ready${traxRatioText}`
+              : `${gAgentHealth.pendingNewPulls} ${
+                  gAgentHealth.pendingNewPulls === 1 ? 'Edit' : 'Edits'
+                } Ready${traxRatioText}`
             : gAgentHealth.status === 'offline'
               ? `Offline (${gAgentHealth.error || 'Error'})`
               : 'Checking...'
@@ -245,11 +278,15 @@ export const Header: React.FC<HeaderProps> = ({
     dbStatus === 'connected' ? 'Connected' : dbStatus === 'checking' ? 'Syncing...' : 'Offline';
   const vaultSummaryText =
     archiveCount !== null
-      ? `${scroogedTripsCount} Scrooged • ${vaultPoohCount} ${
-          vaultPoohCount === 1 ? 'POOH' : 'POOHs'
-        } • ${archiveCount} ${archiveCount === 1 ? 'Pull' : 'Pulls'}`
+      ? `${scroogedTripsCount} Scrooged • ${scroogedPullsCount} ${
+          scroogedPullsCount === 1 ? 'Hunny' : 'Hunnys'
+        } • ${scroogedQuotesCount.toLocaleString()} TRAX`
       : '—';
-  const activeTripsText = `${activeTripsCount} ${activeTripsCount === 1 ? 'POOH' : 'POOHs'}`;
+  const activeTripsText = `${activeTripsCount} ${
+    activeTripsCount === 1 ? 'POOH' : 'POOHs'
+  } • ${activePoohPullsCount} ${
+    activePoohPullsCount === 1 ? 'Hunny' : 'Hunnys'
+  } • ${activePoohQuotesCount.toLocaleString()} TRAX`;
   const tronminalText = tronminalSynced ? 'Synced' : 'Local';
   const starCommandTooltipLines = [
     'To infinity... click to radio Star Command!',
@@ -326,9 +363,19 @@ export const Header: React.FC<HeaderProps> = ({
               className="secondary-btn btn-icon"
               id="ui-btn-vault"
               onClick={onOpenVault}
-              title={`Scrooge Grotto Analytics Vault${archiveCount !== null ? ` (${archiveCount} pulls)` : ''}`}
+              title={`Scrooge Grotto Analytics Vault${archiveCount !== null ? ` (${archiveCount} ${archiveCount === 1 ? 'Hunny' : 'Hunnys'})` : ''}`}
             >
               🪙
+            </button>
+          )}
+          {onOpenFareLadders && (
+            <button
+              className="secondary-btn btn-icon"
+              id="ui-btn-fare-ladders"
+              onClick={onOpenFareLadders}
+              title="Airline Cabin & Fare Ladders (UA • AC • DL • AA • AS)"
+            >
+              🏷️
             </button>
           )}
           <button

@@ -47,6 +47,8 @@ export type ProviderPreference = 'auto' | ApiBackupProvider;
 export type TrackingSource = 'agent' | 'api';
 export type TrackingMode = 'Lightning Lane' | 'Park Hopper';
 export type CheckedBagOption = 0 | 1 | 2;
+export type FareTier = 'Basic' | 'Standard' | 'Extra' | 'Refundable';
+export type FareTierFilter = 'all' | 'standard_plus' | FareTier;
 
 export interface AirlineBagPerk {
   id: string;
@@ -59,6 +61,7 @@ export interface BagPricingConfig {
   checkedBags: CheckedBagOption;
   applyCardPerks: boolean;
   perks: AirlineBagPerk[];
+  fareTierFilter?: FareTierFilter;
 }
 
 export type GAgentRowStatus =
@@ -74,6 +77,9 @@ export interface WindowDateCandidate {
   operatingCarrierCode?: string;
   operatingCarrier?: string;
   flightNumber: string;
+  fareClass?: string;
+  fareTier?: FareTier;
+  carryOnIncluded?: boolean;
   basePrice: number;
   currency: CurrencyType;
   rawCurrency?: string;
@@ -101,6 +107,9 @@ export interface WindowDateEntry {
   carrierCode: string;
   operatingCarrierCode?: string;
   flightNumber: string;
+  fareClass?: string;
+  fareTier?: FareTier;
+  carryOnIncluded?: boolean;
   stops: number;
   priceLevel?: string;
   candidates?: WindowDateCandidate[];
@@ -125,12 +134,12 @@ export interface OfferSummary {
   hasMixedCarriers: boolean;
   // v6 G-Agent rich offer metadata
   fareClass?: string;
+  fareTier?: FareTier;
   aircraft?: string;
   carryOnIncluded?: boolean;
   freeBagsCount?: number;
   bagFee?: number;
   fxToUsd?: number;
-  fxCadToUsd?: number;
   effectiveUsdWith1Bag?: number;
   bookingUrl?: string;
   departureDate?: string;
@@ -189,6 +198,9 @@ export interface GAgentHealthInfo {
   checkedAt: string | null;
   latestPullAt: string | null;
   pendingNewPulls: number;
+  pendingNewTrax?: number;
+  currentTraxCount?: number;
+  sheetTraxCount?: number;
   rowCount: number;
   error?: string;
 }
@@ -247,6 +259,9 @@ export interface Route {
   verifiedSpots?: VerifiedSpot[];
   // v1 Enhancements
   targetFares?: Partial<Record<CabinClass, number>>; // Proposal 1: Multi-cabin target memory
+  targetDates?: string[];                            // Zurgulate analytics window date filter (YYYY-MM-DD)
+  plannedDepDate?: string;                           // PeterPlanifest true target departure date (YYYY-MM-DD)
+  plannedRetDate?: string;                           // PeterPlanifest true target return date (YYYY-MM-DD)
   excludeBasicEconomy?: boolean;                    // Carry-on guarantee
   timeOfDay?: TimeOfDay;                            // Preferred departure time window
   holidayDays?: (HolidayEvent | null)[] | { dayIndex: number; holiday: HolidayEvent }[];
